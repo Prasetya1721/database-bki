@@ -1,0 +1,56 @@
+/* Sistem Desain CertTrack (BKI Komersil Pontianak) — Token Warna & Tipografi */
+:root {
+  /* Merek (dikalibrasi dengan warna resmi bki-logo.svg #0A436A) */
+  --brand-navy-900: #0A2540;
+  --brand-navy-800: #0A436A;
+  --brand-blue-700: #0B4A9E;
+  --brand-blue-600: #145DBF;
+  --brand-blue-500: #2A7BDB;
+  --brand-blue-100: #E3EEFB;
+  --brand-blue-50: #F2F7FD;
+  --brand-cyan-500: #18A3C9;
+
+  /* Netral */
+  --gray-900: #101828;
+  --gray-700: #344054;
+  --gray-500: #667085;
+  --gray-300: #D0D5DD;
+  --gray-200: #E4E7EC;
+  --gray-100: #F2F4F7;
+  --gray-50: #F9FAFB;
+  --white: #FFFFFF;
+
+  /* Semantik */
+  --success: #0F7B3F;
+  --success-bg: #E7F6EC;
+  --warning: #9A5B00;
+  --warning-bg: #FFF4DB;
+  --danger: #B42318;
+  --danger-bg: #FDE8E7;
+  --info: #0B4A9E;
+  --info-bg: #E3EEFB;
+  --neutral-badge: #475467;
+  --neutral-badge-bg: #EEF0F3;
+
+  /* Peran */
+  --bg-page: var(--gray-50);
+  --bg-card: var(--white);
+  --bg-chrome: var(--brand-navy-900);
+  --text: var(--gray-900);
+  --text-muted: var(--gray-500);
+  --text-on-chrome: #FFFFFF;
+  --primary: var(--brand-blue-700);
+  --primary-hover: var(--brand-blue-600);
+  --border: var(--gray-200);
+  --focus-ring: 0 0 0 3px rgba(42, 123, 219, 0.45);
+
+  /* Bentuk */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08);
+
+  /* Font */
+  --font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+}

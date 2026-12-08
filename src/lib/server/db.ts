@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import {
@@ -21,9 +22,18 @@ import {
 import { createSeedDatabase } from "./seed";
 import { broadcastRealtime } from "./events";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const IS_SERVERLESS = Boolean(
+  process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+);
+const DATA_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), "certtrack-data")
+  : path.join(process.cwd(), ".data");
 const DB_FILE = path.join(DATA_DIR, "certtrack-db.json");
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
+
+const globalForDb = globalThis as unknown as {
+  __certtrackDb?: CertTrackDatabase;
+};
 
 let writeQueue: Promise<unknown> = Promise.resolve();
 
@@ -33,12 +43,18 @@ async function ensureDirs() {
 }
 
 export async function readDb(): Promise<CertTrackDatabase> {
+  if (IS_SERVERLESS && globalForDb.__certtrackDb) {
+    return globalForDb.__certtrackDb;
+  }
   await ensureDirs();
   try {
     const raw = await fs.readFile(DB_FILE, "utf8");
-    return JSON.parse(raw) as CertTrackDatabase;
+    const parsed = JSON.parse(raw) as CertTrackDatabase;
+    if (IS_SERVERLESS) globalForDb.__certtrackDb = parsed;
+    return parsed;
   } catch {
     const seeded = createSeedDatabase();
+    if (IS_SERVERLESS) globalForDb.__certtrackDb = seeded;
     await fs.writeFile(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
     return seeded;
   }
@@ -56,6 +72,9 @@ export async function mutateDb<T>(
   const task = writeQueue.then(async () => {
     const db = await readDb();
     const result = await mutator(db);
+    if (IS_SERVERLESS) {
+      globalForDb.__certtrackDb = db;
+    }
     const tmpPath = `${DB_FILE}.${crypto.randomUUID()}.tmp`;
     await fs.writeFile(tmpPath, JSON.stringify(db, null, 2), "utf8");
     await fs.rename(tmpPath, DB_FILE);

@@ -150,25 +150,19 @@ function CertificatesRegistryInner() {
   }
 
   function exportExcel() {
-    const rows = filtered.map((c) => {
+    const rows = filtered.map((c, idx) => {
       const co = data!.companies.find((x) => x.id === c.company_id);
       const t = data!.certificate_types.find(
         (x) => x.id === c.certificate_type_id
       );
-      const ao = data!.staff_profiles.find(
-        (x) => x.id === c.account_officer_id
-      );
       return {
-        "Nomor Sertifikat": c.certificate_number,
-        Perusahaan: co?.name ?? "-",
-        "Jenis Sertifikasi": t?.name ?? "-",
-        "Objek / Instalasi": c.object_description ?? "-",
-        Lokasi: c.location ?? "-",
-        "Tanggal Terbit": formatDateId(c.issue_date),
-        "Berlaku Sampai": formatDateId(c.valid_until),
+        "No.": c.register_no || String(idx + 1),
+        "Nama Perusahaan": co?.name ?? "-",
+        "Nomor Produksi": c.certificate_number,
+        "Nama Peralatan": c.object_description || t?.name || "-",
+        "Tanggal Expired": formatDateId(c.valid_until),
         "Sisa Hari": diffDays(c.valid_until, today),
-        Status: c.status,
-        "Account Officer": ao?.full_name ?? "-",
+        Keterangan: c.keterangan || c.status,
       };
     });
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -365,14 +359,13 @@ function CertificatesRegistryInner() {
                     className="h-4 w-4 rounded border-[var(--gray-300)]"
                   />
                 </th>
-                <th className="px-4 py-3">Perusahaan & Objek</th>
-                <th className="px-4 py-3">Jenis</th>
-                <th className="px-4 py-3">Nomor Sertifikat</th>
-                <th className="px-4 py-3">Terbit</th>
-                <th className="px-4 py-3">Berlaku s.d.</th>
+                <th className="px-4 py-3">No.</th>
+                <th className="px-4 py-3">Nama Perusahaan</th>
+                <th className="px-4 py-3">Nomor Produksi</th>
+                <th className="px-4 py-3">Nama Peralatan</th>
+                <th className="px-4 py-3">Tanggal Expired</th>
                 <th className="px-4 py-3 text-right">Sisa Hari</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3">AO</th>
+                <th className="px-4 py-3">Keterangan</th>
                 <th className="no-print px-4 py-3 text-right">Aksi</th>
               </tr>
             </thead>
@@ -380,7 +373,7 @@ function CertificatesRegistryInner() {
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={10}
+                    colSpan={9}
                     className="px-4 py-14 text-center text-sm text-[var(--gray-500)]"
                   >
                     <FileSpreadsheet className="mx-auto mb-2 h-8 w-8 text-[var(--gray-300)]" />
@@ -388,15 +381,12 @@ function CertificatesRegistryInner() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((cert) => {
+                filtered.map((cert, idx) => {
                   const co = data.companies.find(
                     (c) => c.id === cert.company_id
                   );
                   const cType = data.certificate_types.find(
                     (t) => t.id === cert.certificate_type_id
-                  );
-                  const ao = data.staff_profiles.find(
-                    (s) => s.id === cert.account_officer_id
                   );
                   const left = diffDays(cert.valid_until, today);
                   const isClosed =
@@ -418,6 +408,9 @@ function CertificatesRegistryInner() {
                           className="h-4 w-4 rounded border-[var(--gray-300)]"
                         />
                       </td>
+                      <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-700)] tabular-nums whitespace-nowrap">
+                        {cert.register_no || idx + 1}
+                      </td>
                       <td className="px-4 py-2.5 max-w-[240px]">
                         <Link
                           href={`/perusahaan/${cert.company_id}`}
@@ -425,18 +418,8 @@ function CertificatesRegistryInner() {
                         >
                           {co?.name || "—"}
                         </Link>
-                        {cert.object_description && (
-                          <p className="text-xs text-[var(--gray-500)] truncate">
-                            {cert.object_description}
-                          </p>
-                        )}
                       </td>
-                      <td className="px-4 py-2.5 text-xs text-[var(--gray-700)]">
-                        <span className="rounded bg-[var(--gray-100)] px-2 py-0.5 font-medium">
-                          {cType?.code}
-                        </span>
-                      </td>
-                      <td className="px-4 py-2.5 font-semibold tabular-nums">
+                      <td className="px-4 py-2.5 font-semibold tabular-nums whitespace-nowrap">
                         <Link
                           href={`/sertifikat/${cert.id}`}
                           className="text-[var(--primary)] hover:underline"
@@ -444,8 +427,8 @@ function CertificatesRegistryInner() {
                           {cert.certificate_number}
                         </Link>
                       </td>
-                      <td className="px-4 py-2.5 text-xs text-[var(--gray-700)] tabular-nums whitespace-nowrap">
-                        {formatDateId(cert.issue_date)}
+                      <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-800)]">
+                        {cert.object_description || cType?.name || "—"}
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-900)] tabular-nums whitespace-nowrap">
                         {formatDateId(cert.valid_until)}
@@ -461,17 +444,16 @@ function CertificatesRegistryInner() {
                             : "text-[#0F7B3F]"
                         }`}
                       >
-                        {isClosed
-                          ? "—"
-                          : left < 0
-                          ? `-${Math.abs(left)} hr`
-                          : `${left} hr`}
+                        {isClosed ? "—" : left}
                       </td>
-                      <td className="px-4 py-2.5">
-                        <CertStatusBadge status={cert.status} />
-                      </td>
-                      <td className="px-4 py-2.5 text-xs text-[var(--gray-700)] whitespace-nowrap">
-                        {ao?.full_name.split(" ")[0] || "—"}
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        {cert.keterangan ? (
+                          <span className="inline-flex items-center rounded px-2.5 py-0.5 text-xs font-semibold bg-[#D92D20] text-white">
+                            {cert.keterangan}
+                          </span>
+                        ) : (
+                          <CertStatusBadge status={cert.status} />
+                        )}
                       </td>
                       <td className="no-print px-4 py-2.5 text-right whitespace-nowrap">
                         <Link

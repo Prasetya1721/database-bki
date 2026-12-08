@@ -188,8 +188,10 @@ export interface Certificate {
   id: string;
   company_id: string;
   certificate_type_id: string;
+  register_no?: string | null;
   certificate_number: string;
   object_description: string | null;
+  keterangan?: string | null;
   location: string | null;
   issue_date: string; // YYYY-MM-DD
   valid_until: string; // YYYY-MM-DD

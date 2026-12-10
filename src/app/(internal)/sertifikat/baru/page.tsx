@@ -38,6 +38,8 @@ function NewCertificateFormInner() {
   const [periodYears, setPeriodYears] = useState(1);
   const [reminderDays, setReminderDays] = useState(90);
   const [companyQuery, setCompanyQuery] = useState("");
+  const [companyPage, setCompanyPage] = useState(1);
+  const COMPANIES_PER_PAGE = 10;
 
 
   const [form, setForm] = useState({
@@ -232,29 +234,62 @@ function NewCertificateFormInner() {
               className="mt-2 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
             />
             {companyQuery && (
-              <div className="mt-1 max-h-40 overflow-y-auto rounded border border-[var(--gray-200)] bg-white text-sm">
-                {data.companies
-                  .filter((c) =>
+              <div className="mt-1 max-h-48 overflow-y-auto rounded border border-[var(--gray-200)] bg-white text-sm">
+                {(() => {
+                  const filtered = data.companies.filter((c) =>
                     c.name.toLowerCase().includes(companyQuery.toLowerCase())
-                  )
-                  .slice(0, 8)
-                  .map((c) => (
-                    <button
-                      type="button"
-                      key={c.id}
-                      onClick={() => {
-                        setForm({
-                          ...form,
-                          company_id: c.id,
-                          account_officer_id: c.account_officer_id || form.account_officer_id,
-                        });
-                        setCompanyQuery("");
-                      }}
-                      className="block w-full px-3 py-2 text-left hover:bg-[var(--gray-50)]"
-                    >
-                      {c.name} ({c.code})
-                    </button>
-                  ))}
+                  );
+                  const totalPages = Math.ceil(filtered.length / COMPANIES_PER_PAGE);
+                  const paginated = filtered.slice(
+                    (companyPage - 1) * COMPANIES_PER_PAGE,
+                    companyPage * COMPANIES_PER_PAGE
+                  );
+                  return (
+                    <>
+                      {paginated.map((c) => (
+                        <button
+                          type="button"
+                          key={c.id}
+                          onClick={() => {
+                            setForm({
+                              ...form,
+                              company_id: c.id,
+                              account_officer_id: c.account_officer_id || form.account_officer_id,
+                            });
+                            setCompanyQuery("");
+                            setCompanyPage(1);
+                          }}
+                          className="block w-full px-3 py-2 text-left hover:bg-[var(--gray-50)]"
+                        >
+                          {c.name} ({c.code})
+                        </button>
+                      ))}
+                      {totalPages > 1 && (
+                        <div className="flex justify-between border-t px-3 py-1 text-xs text-[var(--gray-500)]">
+                          <button
+                            type="button"
+                            disabled={companyPage === 1}
+                            onClick={() => setCompanyPage((p) => Math.max(1, p - 1))}
+                            className="disabled:opacity-30"
+                          >
+                            ← Prev
+                          </button>
+                          <span>
+                            {companyPage}/{totalPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={companyPage === totalPages}
+                            onClick={() => setCompanyPage((p) => Math.min(totalPages, p + 1))}
+                            className="disabled:opacity-30"
+                          >
+                            Next →
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             )}
 
@@ -371,7 +406,7 @@ function NewCertificateFormInner() {
               onChange={(e) => setReminderDays(Number(e.target.value))}
               className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
             >
-              {Array.from({ length: 90 }, (_, i) => 90 - i).map((d) => (
+              {Array.from({ length: 10 }, (_, i) => 90 - i * 9).map((d) => (
                 <option key={d} value={d}>
                   {d} hari
                 </option>

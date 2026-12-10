@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
@@ -37,6 +37,8 @@ function CertificatesRegistryInner() {
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [sendingBulk, setSendingBulk] = useState(false);
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 10;
 
   const today = todayWibStr();
 
@@ -91,6 +93,21 @@ function CertificatesRegistryInner() {
     dueRange,
     today,
   ]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const paginated = useMemo(
+    () =>
+      filtered.slice(
+        (currentPage - 1) * PAGE_SIZE,
+        currentPage * PAGE_SIZE
+      ),
+    [filtered, currentPage]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, companyFilter, typeFilter, statusFilter, aoFilter, dueRange]);
 
   if (!data) return null;
 
@@ -385,7 +402,7 @@ function CertificatesRegistryInner() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((cert, idx) => {
+                paginated.map((cert, idx) => {
                   const co = data.companies.find(
                     (c) => c.id === cert.company_id
                   );
@@ -484,7 +501,12 @@ function CertificatesRegistryInner() {
 
       {/* Kartu Ponsel */}
       <div className="space-y-3 md:hidden">
-        {filtered.map((cert) => {
+        {paginated.length === 0 ? (
+          <p className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-8 text-center text-sm text-[var(--gray-500)]">
+            Belum ada sertifikat di halaman ini.
+          </p>
+        ) : (
+          paginated.map((cert) => {
           const co = data.companies.find((c) => c.id === cert.company_id);
           const left = diffDays(cert.valid_until, today);
           return (
@@ -510,7 +532,36 @@ function CertificatesRegistryInner() {
               </div>
             </Link>
           );
-        })}
+          })
+        )}
+      </div>
+
+      {/* Paginasi */}
+      <div className="flex items-center justify-between gap-3 text-xs text-[var(--gray-500)]">
+        <span>
+          Halaman <strong className="text-[var(--gray-900)]">{currentPage}</strong> dari{" "}
+          <strong className="text-[var(--gray-900)]">{totalPages}</strong>
+        </span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={currentPage === 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Sebelumnya
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={currentPage === totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Berikutnya
+          </Button>
+        </div>
       </div>
     </div>
   );

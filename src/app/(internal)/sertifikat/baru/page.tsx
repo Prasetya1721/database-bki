@@ -35,6 +35,10 @@ function NewCertificateFormInner() {
   const today = todayWibStr();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [periodYears, setPeriodYears] = useState(1);
+  const [reminderDays, setReminderDays] = useState(90);
+  const [companyQuery, setCompanyQuery] = useState("");
+
 
   const [form, setForm] = useState({
     company_id: preCompanyId || "",
@@ -220,6 +224,40 @@ function NewCertificateFormInner() {
                   </option>
                 ))}
             </select>
+            <input
+              type="text"
+              value={companyQuery}
+              onChange={(e) => setCompanyQuery(e.target.value)}
+              placeholder="Cari perusahaan manual..."
+              className="mt-2 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+            />
+            {companyQuery && (
+              <div className="mt-1 max-h-40 overflow-y-auto rounded border border-[var(--gray-200)] bg-white text-sm">
+                {data.companies
+                  .filter((c) =>
+                    c.name.toLowerCase().includes(companyQuery.toLowerCase())
+                  )
+                  .slice(0, 8)
+                  .map((c) => (
+                    <button
+                      type="button"
+                      key={c.id}
+                      onClick={() => {
+                        setForm({
+                          ...form,
+                          company_id: c.id,
+                          account_officer_id: c.account_officer_id || form.account_officer_id,
+                        });
+                        setCompanyQuery("");
+                      }}
+                      className="block w-full px-3 py-2 text-left hover:bg-[var(--gray-50)]"
+                    >
+                      {c.name} ({c.code})
+                    </button>
+                  ))}
+              </div>
+            )}
+
           </div>
 
           <div>
@@ -302,17 +340,43 @@ function NewCertificateFormInner() {
 
           <div>
             <label className="block text-xs font-medium text-[var(--gray-700)]">
-              Berlaku Sampai <span className="text-[var(--danger)]">*</span>
+              Periode Sertifikat (Tahun)
             </label>
-            <input
-              type="date"
-              required
-              value={form.valid_until}
-              onChange={(e) =>
-                setForm({ ...form, valid_until: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
-            />
+            <select
+              value={periodYears}
+              onChange={(e) => {
+                const y = Number(e.target.value);
+                setPeriodYears(y);
+                setForm((prev) => ({
+                  ...prev,
+                  valid_until: addMonthsStr(prev.issue_date, y * 12),
+                }));
+              }}
+              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+            >
+              {[1, 2, 3, 4, 5].map((y) => (
+                <option key={y} value={y}>
+                  {y} Tahun
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--gray-700)]">
+              Reminder (Hari Sebelum Jatuh Tempo)
+            </label>
+            <select
+              value={reminderDays}
+              onChange={(e) => setReminderDays(Number(e.target.value))}
+              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+            >
+              {Array.from({ length: 90 }, (_, i) => 90 - i).map((d) => (
+                <option key={d} value={d}>
+                  {d} hari
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

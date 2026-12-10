@@ -156,10 +156,12 @@ function CertificatesRegistryInner() {
         (x) => x.id === c.certificate_type_id
       );
       return {
-        "No.": c.register_no || String(idx + 1),
+        "Code Reg Perusahaan": co?.code ?? "-",
+         "No.": c.register_no || String(idx + 1),
         "Nama Perusahaan": co?.name ?? "-",
         "Nomor Produksi": c.certificate_number,
-        "Nama Peralatan": c.object_description || t?.name || "-",
+        "Nama Objek": c.object_description || t?.name || "-",
+        "Tanggal Terbit": formatDateId(c.issue_date),
         "Tanggal Expired": formatDateId(c.valid_until),
         "Sisa Hari": diffDays(c.valid_until, today),
         Keterangan: c.keterangan || c.status,
@@ -359,10 +361,12 @@ function CertificatesRegistryInner() {
                     className="h-4 w-4 rounded border-[var(--gray-300)]"
                   />
                 </th>
+                <th className="px-4 py-3">Code Reg Perusahaan</th>
                 <th className="px-4 py-3">No.</th>
                 <th className="px-4 py-3">Nama Perusahaan</th>
                 <th className="px-4 py-3">Nomor Produksi</th>
-                <th className="px-4 py-3">Nama Peralatan</th>
+                <th className="px-4 py-3">Nama Objek</th>
+                <th className="px-4 py-3">Tanggal Terbit</th>
                 <th className="px-4 py-3">Tanggal Expired</th>
                 <th className="px-4 py-3 text-right">Sisa Hari</th>
                 <th className="px-4 py-3">Keterangan</th>
@@ -373,7 +377,7 @@ function CertificatesRegistryInner() {
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={10}
                     className="px-4 py-14 text-center text-sm text-[var(--gray-500)]"
                   >
                     <FileSpreadsheet className="mx-auto mb-2 h-8 w-8 text-[var(--gray-300)]" />
@@ -409,6 +413,9 @@ function CertificatesRegistryInner() {
                         />
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-700)] tabular-nums whitespace-nowrap">
+                        {co?.code ?? "-"}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-700)] tabular-nums whitespace-nowrap">
                         {cert.register_no || idx + 1}
                       </td>
                       <td className="px-4 py-2.5 max-w-[240px]">
@@ -429,6 +436,9 @@ function CertificatesRegistryInner() {
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-800)]">
                         {cert.object_description || cType?.name || "—"}
+                      </td>
+                      <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-900)] tabular-nums whitespace-nowrap">
+                        {formatDateId(cert.issue_date)}
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-900)] tabular-nums whitespace-nowrap">
                         {formatDateId(cert.valid_until)}

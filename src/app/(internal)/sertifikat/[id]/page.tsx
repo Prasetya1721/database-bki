@@ -16,6 +16,7 @@ import {
   FileText,
   Lock,
   Mail,
+  MessageCircle,
   PauseCircle,
   RefreshCw,
   Send,
@@ -1170,6 +1171,17 @@ export default function CertificateDetailPage() {
               >
                 <Mail className="h-4 w-4" />
                 Kirim Reminder Email Sekarang
+              </Button>
+            )}
+
+            {canRemind && cert.status !== "DICABUT" && cert.status !== "DIPERPANJANG" && (
+              <Button
+                className="w-full justify-start"
+                loading={actionBusy}
+                onClick={() => sendManualReminder("WHATSAPP")}
+              >
+                <MessageCircle className="h-4 w-4" />
+                Kirim Reminder WhatsApp Sekarang
               </Button>
             )}
 

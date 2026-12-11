@@ -139,3 +139,87 @@ export async function PATCH(
     );
   }
 }
+
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const user = await getSessionStaff();
+  if (!user) return NextResponse.json({ error: "Sesi berakhir" }, { status: 401 });
+  if (!hasPermission(user.role, "company:write")) {
+    return NextResponse.json(
+      { error: "Izin menghapus perusahaan ditolak." },
+      { status: 403 }
+    );
+  }
+
+  const { id } = await context.params;
+  const body = await req.json().catch(() => ({}));
+  const reason = String(body.reason ?? "").trim();
+  if (!reason) {
+    return NextResponse.json(
+      { error: "Alasan penghapusan wajib diisi." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const result = await mutateDb(
+      (db) => {
+        const company = db.companies.find((c) => c.id === id && !c.deleted_at);
+        if (!company) throw new Error("Perusahaan tidak ditemukan.");
+
+        const before = { ...company };
+        const now = new Date().toISOString();
+        company.deleted_at = now;
+        company.updated_at = now;
+        company.updated_by = user.id;
+        company.version += 1;
+
+        const archivedCertIds = new Set<string>();
+        for (const cert of db.certificates) {
+          if (cert.company_id === id && !cert.deleted_at) {
+            const certBefore = { ...cert };
+            cert.deleted_at = now;
+            cert.updated_at = now;
+            cert.updated_by = user.id;
+            cert.version += 1;
+            archivedCertIds.add(cert.id);
+            appendAudit(db, user, "DELETE", "certificates", cert.id, certBefore, {
+              deleted_at: now,
+              reason: `Perusahaan dihapus: ${reason}`,
+            });
+          }
+        }
+
+        for (const rem of db.reminders) {
+          if (
+            rem.status === "ANTRI" &&
+            (rem.company_id === id || archivedCertIds.has(rem.certificate_id))
+          ) {
+            rem.status = "DIBATALKAN";
+            rem.updated_at = now;
+          }
+        }
+
+        appendAudit(db, user, "DELETE", "companies", id, before, {
+          deleted_at: now,
+          reason,
+          archived_certificates: archivedCertIds.size,
+        });
+
+        return { archivedCertificates: archivedCertIds.size };
+      },
+      { entity: "companies", action: "DELETE", entityId: id }
+    );
+    return NextResponse.json({ ok: true, ...result });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Gagal menghapus perusahaan.",
+      },
+      { status: 400 }
+    );
+  }
+}

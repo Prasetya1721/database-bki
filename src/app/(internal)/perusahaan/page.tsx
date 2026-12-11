@@ -6,9 +6,11 @@ import {
   AlertTriangle,
   Building2,
   Mail,
+  Pencil,
   Phone,
   Plus,
   Search,
+  Trash2,
 } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
 import { Button } from "@/components/ui/Button";
@@ -25,6 +27,10 @@ export default function CompaniesPage() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [deletingCompany, setDeletingCompany] = useState<Company | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const [form, setForm] = useState({
     code: "",
@@ -154,6 +160,40 @@ export default function CompaniesPage() {
       co.account_officer_id === data.currentUser.id
     );
   };
+
+  function openDelete(co: Company) {
+    setDeletingCompany(co);
+    setDeleteReason("");
+  }
+
+  async function submitDelete(e: React.FormEvent) {
+    e.preventDefault();
+    if (!deletingCompany) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/companies/${deletingCompany.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: deleteReason }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notifyToast("error", json.error || "Gagal menghapus perusahaan.");
+        return;
+      }
+      notifyToast(
+        "info",
+        json.archivedCertificates > 0
+          ? `Perusahaan dihapus & ${json.archivedCertificates} sertifikat terkait diarsipkan.`
+          : "Perusahaan berhasil dihapus."
+      );
+      setDeletingCompany(null);
+      setDeleteReason("");
+      await refresh();
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -322,22 +362,37 @@ export default function CompaniesPage() {
                           {co.status === "aktif" ? "Aktif" : "Nonaktif"}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
-                        {canEditCompany(co) && (
-                          <button
-                            type="button"
-                            onClick={() => openEdit(co)}
-                            className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer"
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2.5">
+                          <Link
+                            href={`/perusahaan/${co.id}`}
+                            className="text-xs font-medium text-[var(--primary)] hover:underline"
                           >
-                            Ubah
-                          </button>
-                        )}
-                        <Link
-                          href={`/perusahaan/${co.id}`}
-                          className="text-xs font-medium text-[var(--gray-700)] hover:text-[var(--gray-900)] hover:underline"
-                        >
-                          Detail
-                        </Link>
+                            Detail
+                          </Link>
+                          {canEditCompany(co) && (
+                            <button
+                              type="button"
+                              onClick={() => openEdit(co)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--gray-700)] hover:text-[var(--primary)] hover:underline cursor-pointer"
+                              title={`Edit ${co.name}`}
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                          )}
+                          {canCreate && (
+                            <button
+                              type="button"
+                              onClick={() => openDelete(co)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[#B42318] hover:underline cursor-pointer"
+                              title={`Hapus ${co.name}`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Hapus
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -376,22 +431,33 @@ export default function CompaniesPage() {
               <p className="mt-1 text-xs text-[var(--gray-500)]">
                 PIC: {co.pic_name || "-"} · {co.pic_email || "Email kosong"}
               </p>
-              <div className="mt-3 flex justify-end gap-3">
+              <div className="mt-3 flex items-center justify-end gap-3 border-t border-[var(--gray-100)] pt-2.5">
+                <Link
+                  href={`/perusahaan/${co.id}`}
+                  className="text-xs font-medium text-[var(--primary)] hover:underline"
+                >
+                  Detail
+                </Link>
                 {canEditCompany(co) && (
                   <button
                     type="button"
                     onClick={() => openEdit(co)}
-                    className="text-xs font-medium text-[var(--primary)]"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--gray-700)] hover:text-[var(--primary)] cursor-pointer"
                   >
-                    Ubah
+                    <Pencil className="h-3 w-3" />
+                    Edit
                   </button>
                 )}
-                <Link
-                  href={`/perusahaan/${co.id}`}
-                  className="text-xs font-semibold text-[var(--gray-900)]"
-                >
-                  Detail →
-                </Link>
+                {canCreate && (
+                  <button
+                    type="button"
+                    onClick={() => openDelete(co)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#B42318] cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Hapus
+                  </button>
+                )}
               </div>
             </div>
           );
@@ -628,6 +694,67 @@ export default function CompaniesPage() {
             </Button>
             <Button type="submit" loading={saving}>
               Simpan Perubahan
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Hapus Perusahaan */}
+      <Modal
+        open={Boolean(deletingCompany)}
+        onClose={() => setDeletingCompany(null)}
+        title="Hapus Perusahaan"
+        subtitle={
+          deletingCompany
+            ? `Perusahaan ${deletingCompany.name} akan diarsipkan (soft delete) dan tercatat di Audit Log.`
+            : undefined
+        }
+        size="sm"
+      >
+        <form onSubmit={submitDelete} className="space-y-4">
+          {(() => {
+            const linkedCerts = deletingCompany
+              ? data.certificates.filter(
+                  (c) => c.company_id === deletingCompany.id
+                ).length
+              : 0;
+            return (
+              <div className="flex items-start gap-2 rounded-md bg-[#FDE8E7] p-3 text-xs text-[#B42318]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  {linkedCerts > 0
+                    ? `Perusahaan ini memiliki ${linkedCerts} sertifikat terdaftar. Menghapus perusahaan juga akan mengarsipkan seluruh sertifikat tersebut dan membatalkan reminder yang masih mengantri.`
+                    : "Data perusahaan yang dihapus tetap tersimpan pada jejak Audit Log dan tidak ditampilkan di daftar aktif."}
+                </span>
+              </div>
+            );
+          })()}
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--gray-700)]">
+              Alasan Penghapusan <span className="text-[var(--danger)]">*</span>
+            </label>
+            <textarea
+              rows={3}
+              required
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Misal: Duplikasi data perusahaan atau customer sudah tidak aktif."
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] p-3 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDeletingCompany(null)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" variant="danger" loading={deleting}>
+              <Trash2 className="h-4 w-4" />
+              Hapus Perusahaan
             </Button>
           </div>
         </form>

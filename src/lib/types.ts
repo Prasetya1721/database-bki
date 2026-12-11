@@ -1,4 +1,5 @@
 export type StaffRole =
+  | "developer"
   | "super_admin"
   | "admin_data"
   | "marketing"

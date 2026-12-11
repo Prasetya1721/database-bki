@@ -486,11 +486,13 @@ export default function PengaturanPage() {
               }
               className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
             >
-              {(Object.keys(ROLE_LABELS) as StaffRole[]).map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABELS[r]}
-                </option>
-              ))}
+              {(Object.keys(ROLE_LABELS) as StaffRole[])
+                .filter((r) => r !== "developer")
+                .map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
             </select>
           </div>
           <div className="flex items-center justify-between text-xs">

@@ -55,6 +55,12 @@ export async function PATCH(req: Request) {
     if (!hasPermission(user.role, "staff:write")) {
       return NextResponse.json({ error: "Hanya Super Admin yang dapat mengelola pengguna." }, { status: 403 });
     }
+    if (body.role === "developer") {
+      return NextResponse.json(
+        { error: "Peran Developer tidak dapat dibuat melalui manajemen staf biasa." },
+        { status: 403 }
+      );
+    }
     try {
       const staff = await mutateDb(
         (db) => {

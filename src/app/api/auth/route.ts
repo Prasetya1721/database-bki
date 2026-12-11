@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server";
 import { readDb } from "@/lib/server/db";
+import {
+  DEV_STAFF_ID,
+  clearDevSessionCookie,
+  createDevSessionCookie,
+  getVirtualDeveloperStaff,
+  isDeveloperEmail,
+  verifyDeveloperKey,
+} from "@/lib/server/dev-auth";
 import { hashPassword } from "@/lib/server/seed";
 import {
   clearSessionCookie,
@@ -24,6 +32,7 @@ export async function POST(req: Request) {
 
     if (action === "logout") {
       await clearSessionCookie();
+      await clearDevSessionCookie();
       return NextResponse.json({ ok: true });
     }
 
@@ -31,7 +40,10 @@ export async function POST(req: Request) {
       const { staffId } = body as { staffId?: string };
       const db = await readDb();
       const staff = db.staff_profiles.find(
-        (s) => s.id === staffId && s.status === "aktif"
+        (s) =>
+          s.id === staffId &&
+          s.status === "aktif" &&
+          s.role !== "developer"
       );
       if (!staff) {
         return NextResponse.json(
@@ -74,6 +86,22 @@ export async function POST(req: Request) {
         { error: "Email dan kata sandi wajib diisi." },
         { status: 400 }
       );
+    }
+
+    // Jalur khusus login akun Developer (terpisah dari staf biasa)
+    if (isDeveloperEmail(email)) {
+      if (!verifyDeveloperKey(password)) {
+        return NextResponse.json(
+          { error: "Kredensial Developer tidak valid." },
+          { status: 401 }
+        );
+      }
+      await createDevSessionCookie();
+      await createSessionCookie(DEV_STAFF_ID, true);
+      return NextResponse.json({
+        user: getVirtualDeveloperStaff(),
+        isDeveloper: true,
+      });
     }
 
     const db = await readDb();

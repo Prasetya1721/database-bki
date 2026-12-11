@@ -85,7 +85,14 @@ export default function DeveloperConsolePage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [usingDefaultKey, setUsingDefaultKey] = useState(false);
+  const [demoEnabled, setDemoEnabled] = useState(false);
+  const [devAccount, setDevAccount] = useState<{
+    email: string;
+    full_name: string;
+    role: string;
+  } | null>(null);
 
+  const [devEmailInput, setDevEmailInput] = useState("");
   const [accessKey, setAccessKey] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -183,6 +190,8 @@ export default function DeveloperConsolePage() {
         const json = await res.json();
         setAuthenticated(Boolean(json.authenticated));
         setUsingDefaultKey(Boolean(json.usingDefaultKey));
+        setDemoEnabled(Boolean(json.demoEnabled));
+        if (json.devAccount) setDevAccount(json.devAccount);
       } finally {
         setAuthChecked(true);
       }
@@ -204,7 +213,11 @@ export default function DeveloperConsolePage() {
       const res = await fetch("/api/dev/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "login", accessKey }),
+        body: JSON.stringify({
+          action: "login",
+          email: devEmailInput || undefined,
+          accessKey,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -214,6 +227,37 @@ export default function DeveloperConsolePage() {
       setAccessKey("");
       setAuthenticated(true);
       setUsingDefaultKey(Boolean(json.usingDefaultKey));
+      setDemoEnabled(Boolean(json.demoEnabled));
+      if (json.devAccount) setDevAccount(json.devAccount);
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleDevDemoLogin() {
+    setAuthError(null);
+    setAuthBusy(true);
+    try {
+      const res = await fetch("/api/dev/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "demo_login" }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setAuthError(json.error || "Gagal masuk akun demo Developer.");
+        return;
+      }
+      setAuthenticated(true);
+      setUsingDefaultKey(Boolean(json.usingDefaultKey));
+      setDemoEnabled(Boolean(json.demoEnabled));
+      if (json.user) {
+        setDevAccount({
+          email: json.user.email,
+          full_name: json.user.full_name,
+          role: json.user.role,
+        });
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -451,7 +495,20 @@ export async function POST(req: Request) {
           <form onSubmit={handleDevLogin} className="mt-5 space-y-4">
             <div>
               <label className="block text-xs font-medium text-white/85">
-                Developer Access Key
+                Email Developer (Opsional)
+              </label>
+              <input
+                type="email"
+                value={devEmailInput}
+                onChange={(e) => setDevEmailInput(e.target.value)}
+                placeholder={devAccount?.email || "dev@bki-komersil.id"}
+                className="mt-1.5 h-10 w-full rounded-[var(--radius-md)] border border-white/20 bg-[#06182B] px-3 font-mono text-sm text-white placeholder:text-white/35 focus:border-[#38BDF8] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-white/85">
+                Developer Access Key / Password
               </label>
               <div className="relative mt-1.5">
                 <KeyRound className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-white/45" />
@@ -493,6 +550,33 @@ export async function POST(req: Request) {
               Buka Developer Console
             </Button>
           </form>
+
+          {demoEnabled && (
+            <div className="mt-4 rounded-[var(--radius-md)] border border-[#18A3C9]/35 bg-[#06182B]/70 p-3.5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#38BDF8]">
+                  Akun Demo Khusus Developer
+                </p>
+                <p className="mt-0.5 font-mono text-xs text-white/90">
+                  {devAccount?.email || "dev@bki-komersil.id"}
+                </p>
+                <p className="text-[11px] text-white/60">
+                  Terpisah dari demo RBAC staf. Memberi akses penuh ke{" "}
+                  <code className="font-mono">/dev</code> &amp; seluruh fitur CRM.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                loading={authBusy}
+                onClick={handleDevDemoLogin}
+                className="mt-3 w-full justify-center border-[#18A3C9]/50 bg-[#18A3C9]/15 text-[#7DD3FC] hover:bg-[#18A3C9]/25 hover:text-white"
+              >
+                <Terminal className="h-4 w-4" />
+                Masuk sebagai Demo Developer
+              </Button>
+            </div>
+          )}
 
           <div className="mt-5 border-t border-white/10 pt-4 text-center">
             <Link
@@ -538,7 +622,10 @@ export async function POST(req: Request) {
                 </span>
               </div>
               <p className="text-xs text-white/75">
-                Pengaturan Koneksi Realtime Web Portal ↔ Web Database
+                Pengaturan Koneksi Realtime Web Portal ↔ Web Database ·{" "}
+                <span className="font-mono text-[#7DD3FC]">
+                  {devAccount?.email || "dev@bki-komersil.id"} (Akses Khusus)
+                </span>
               </p>
             </div>
           </div>

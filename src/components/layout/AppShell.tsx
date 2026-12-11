@@ -21,11 +21,12 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Terminal,
   X,
 } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { useAppData } from "@/components/AppProvider";
-import { ROLE_LABELS } from "@/lib/rbac";
+import { ROLE_LABELS, hasPermission } from "@/lib/rbac";
 import { formatRelativeWib } from "@/lib/date-wib";
 
 const NAV_ITEMS = [
@@ -366,7 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </p>
                   <div className="max-h-48 overflow-y-auto space-y-0.5">
                     {data.staff_profiles
-                      .filter((s) => s.status === "aktif")
+                      .filter((s) => s.status === "aktif" && s.role !== "developer")
                       .map((s) => (
                         <button
                           key={s.id}
@@ -386,6 +387,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       ))}
                   </div>
                 </div>
+
+                {hasPermission(data.currentUser.role, "dev:console") && (
+                  <div className="border-t border-[var(--gray-200)] py-1">
+                    <Link
+                      href="/dev"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex w-full items-center justify-between rounded-md px-3 py-2 text-xs font-semibold text-[#0B4A9E] hover:bg-[#E3EEFB]"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Terminal className="h-4 w-4" />
+                        Developer Console (/dev)
+                      </span>
+                      <span className="rounded bg-[#0A2540] px-1.5 py-0.5 font-mono text-[10px] text-[#38BDF8]">
+                        KHUSUS
+                      </span>
+                    </Link>
+                  </div>
+                )}
 
                 <div className="border-t border-[var(--gray-200)] pt-1">
                   <button
@@ -466,6 +485,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </Link>
                 );
               })}
+
+              {data && hasPermission(data.currentUser.role, "dev:console") && (
+                <div className="mt-2 border-t border-white/10 pt-2">
+                  <Link
+                    href="/dev"
+                    onClick={() => setMobileOpen(false)}
+                    title={collapsed ? "Dev Console (Akses Khusus)" : undefined}
+                    className={`relative flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+                      isNavActive("/dev")
+                        ? "bg-[#18A3C9]/20 text-[#38BDF8]"
+                        : "text-[#7DD3FC] hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <Terminal className="h-4.5 w-4.5 shrink-0" />
+                    {!collapsed && (
+                      <>
+                        <span className="flex-1 truncate">Dev Console</span>
+                        <span className="rounded bg-[#18A3C9]/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#38BDF8]">
+                          DEV
+                        </span>
+                      </>
+                    )}
+                  </Link>
+                </div>
+              )}
             </nav>
           </div>
 

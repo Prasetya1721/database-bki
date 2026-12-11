@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -13,6 +14,7 @@ import {
   Phone,
   RefreshCw,
   ShieldCheck,
+  Terminal,
 } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/Button";
@@ -401,6 +403,17 @@ export default function LoginPage() {
                       ))}
                     </div>
                   )}
+                </div>
+
+                {/* Akses terpisah khusus Developer (tidak digabung dengan demo biasa) */}
+                <div className="mt-4 border-t border-[var(--gray-200)] pt-3 text-center">
+                  <Link
+                    href="/dev"
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0B4A9E] hover:underline"
+                  >
+                    <Terminal className="h-3.5 w-3.5" />
+                    <span>Portal Akses Khusus Developer (/dev) →</span>
+                  </Link>
                 </div>
               </>
             ) : (

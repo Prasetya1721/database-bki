@@ -2,6 +2,11 @@ import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { StaffProfile, StaffRole } from "../types";
 import { readDb } from "./db";
+import {
+  DEV_STAFF_ID,
+  getDeveloperSession,
+  getVirtualDeveloperStaff,
+} from "./dev-auth";
 
 const COOKIE_NAME = "certtrack_session";
 
@@ -83,6 +88,11 @@ export async function getSessionStaff(): Promise<
   if (!token) return null;
   const payload = verify(token);
   if (!payload) return null;
+  if (payload.userId === DEV_STAFF_ID) {
+    const devSession = await getDeveloperSession();
+    if (!devSession) return null;
+    return getVirtualDeveloperStaff();
+  }
   const db = await readDb();
   const staff = db.staff_profiles.find(
     (s) => s.id === payload.userId && s.status === "aktif"

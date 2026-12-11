@@ -5,20 +5,24 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import * as XLSX from "xlsx";
 import {
+  AlertTriangle,
   Download,
   FileSpreadsheet,
   FileUp,
   Mail,
+  Pencil,
   Plus,
   Printer,
   Search,
+  Trash2,
 } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
 import { CertStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { diffDays, formatDateId, todayWibStr } from "@/lib/date-wib";
 import { hasPermission } from "@/lib/rbac";
-import { CertStatus } from "@/lib/types";
+import { Certificate, CertStatus } from "@/lib/types";
 
 function CertificatesRegistryInner() {
   const searchParams = useSearchParams();
@@ -39,6 +43,27 @@ function CertificatesRegistryInner() {
   const [sendingBulk, setSendingBulk] = useState(false);
   const [page, setPage] = useState(1);
   const PAGE_SIZE = 10;
+
+  // State modal edit
+  const [editingCert, setEditingCert] = useState<Certificate | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({
+    company_id: "",
+    certificate_type_id: "",
+    certificate_number: "",
+    object_description: "",
+    location: "",
+    issue_date: "",
+    valid_until: "",
+    next_inspection_date: "",
+    account_officer_id: "",
+  });
+
+  // State modal hapus
+  const [deletingCert, setDeletingCert] = useState<Certificate | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleting, setDeleting] = useState(false);
 
   const today = todayWibStr();
 
@@ -112,10 +137,92 @@ function CertificatesRegistryInner() {
   if (!data) return null;
 
   const canWrite = hasPermission(data.currentUser.role, "certificate:write");
+  const canDelete = hasPermission(data.currentUser.role, "certificate:delete");
   const canRemind = hasPermission(
     data.currentUser.role,
     "reminder:send_manual"
   );
+
+  function openEdit(cert: Certificate) {
+    setEditingCert(cert);
+    setEditError(null);
+    setEditForm({
+      company_id: cert.company_id,
+      certificate_type_id: cert.certificate_type_id,
+      certificate_number: cert.certificate_number,
+      object_description: cert.object_description ?? "",
+      location: cert.location ?? "",
+      issue_date: cert.issue_date,
+      valid_until: cert.valid_until,
+      next_inspection_date: cert.next_inspection_date ?? "",
+      account_officer_id: cert.account_officer_id ?? "",
+    });
+  }
+
+  async function submitEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingCert) return;
+    setEditError(null);
+    if (!editForm.valid_until || editForm.valid_until <= editForm.issue_date) {
+      setEditError("Tanggal expired harus setelah tanggal terbit.");
+      return;
+    }
+
+    setEditSaving(true);
+    try {
+      const res = await fetch(`/api/certificates/${editingCert.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...editForm, version: editingCert.version }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setEditError(json.error || "Gagal menyimpan perubahan sertifikat.");
+        notifyToast("error", json.error || "Gagal menyimpan perubahan sertifikat.");
+        return;
+      }
+      notifyToast("success", "Data sertifikat berhasil diperbarui.");
+      setEditingCert(null);
+      await refresh();
+    } finally {
+      setEditSaving(false);
+    }
+  }
+
+  function openDelete(cert: Certificate) {
+    setDeletingCert(cert);
+    setDeleteReason("");
+  }
+
+  async function submitDelete(e: React.FormEvent) {
+    e.preventDefault();
+    if (!deletingCert) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/certificates/${deletingCert.id}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: deleteReason }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        notifyToast("error", json.error || "Gagal menghapus sertifikat.");
+        return;
+      }
+      setSelectedIds((prev) => {
+        if (!prev.has(deletingCert.id)) return prev;
+        const next = new Set(prev);
+        next.delete(deletingCert.id);
+        return next;
+      });
+      notifyToast("info", "Sertifikat berhasil dihapus.");
+      setDeletingCert(null);
+      setDeleteReason("");
+      await refresh();
+    } finally {
+      setDeleting(false);
+    }
+  }
 
   function toggleOne(id: string) {
     setSelectedIds((prev) => {
@@ -483,12 +590,36 @@ function CertificatesRegistryInner() {
                         )}
                       </td>
                       <td className="no-print px-4 py-2.5 text-right whitespace-nowrap">
-                        <Link
-                          href={`/sertifikat/${cert.id}`}
-                          className="text-xs font-medium text-[var(--primary)] hover:underline"
-                        >
-                          Detail
-                        </Link>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <Link
+                            href={`/sertifikat/${cert.id}`}
+                            className="text-xs font-medium text-[var(--primary)] hover:underline"
+                          >
+                            Detail
+                          </Link>
+                          {canWrite && cert.status !== "DICABUT" && (
+                            <button
+                              type="button"
+                              onClick={() => openEdit(cert)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[var(--gray-700)] hover:text-[var(--primary)] hover:underline cursor-pointer"
+                              title={`Edit ${cert.certificate_number}`}
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => openDelete(cert)}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-[#B42318] hover:underline cursor-pointer"
+                              title={`Hapus ${cert.certificate_number}`}
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              Hapus
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -510,15 +641,17 @@ function CertificatesRegistryInner() {
           const co = data.companies.find((c) => c.id === cert.company_id);
           const left = diffDays(cert.valid_until, today);
           return (
-            <Link
+            <div
               key={cert.id}
-              href={`/sertifikat/${cert.id}`}
-              className="block rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]"
+              className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]"
             >
               <div className="flex items-start justify-between gap-2">
-                <span className="font-semibold text-[var(--primary)] tabular-nums">
+                <Link
+                  href={`/sertifikat/${cert.id}`}
+                  className="font-semibold text-[var(--primary)] tabular-nums hover:underline"
+                >
                   {cert.certificate_number}
-                </span>
+                </Link>
                 <CertStatusBadge status={cert.status} />
               </div>
               <p className="mt-1 text-sm font-medium text-[var(--gray-900)]">
@@ -530,7 +663,35 @@ function CertificatesRegistryInner() {
                   {left < 0 ? `Lewat ${Math.abs(left)} hr` : `${left} hr lagi`}
                 </span>
               </div>
-            </Link>
+              <div className="mt-3 flex items-center justify-end gap-3 border-t border-[var(--gray-100)] pt-2.5">
+                <Link
+                  href={`/sertifikat/${cert.id}`}
+                  className="text-xs font-medium text-[var(--primary)] hover:underline"
+                >
+                  Detail
+                </Link>
+                {canWrite && cert.status !== "DICABUT" && (
+                  <button
+                    type="button"
+                    onClick={() => openEdit(cert)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--gray-700)] hover:text-[var(--primary)] cursor-pointer"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    Edit
+                  </button>
+                )}
+                {canDelete && (
+                  <button
+                    type="button"
+                    onClick={() => openDelete(cert)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#B42318] cursor-pointer"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Hapus
+                  </button>
+                )}
+              </div>
+            </div>
           );
           })
         )}
@@ -563,6 +724,243 @@ function CertificatesRegistryInner() {
           </Button>
         </div>
       </div>
+
+      {/* Modal Edit Sertifikat */}
+      <Modal
+        open={Boolean(editingCert)}
+        onClose={() => setEditingCert(null)}
+        title="Edit Sertifikat"
+        subtitle={
+          editingCert
+            ? `Perbarui data sertifikat ${editingCert.certificate_number} (Versi #${editingCert.version}).`
+            : undefined
+        }
+        size="lg"
+      >
+        <form onSubmit={submitEdit} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Perusahaan <span className="text-[var(--danger)]">*</span>
+              </label>
+              <select
+                required
+                value={editForm.company_id}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, company_id: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+              >
+                {data.companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Jenis Sertifikasi <span className="text-[var(--danger)]">*</span>
+              </label>
+              <select
+                required
+                value={editForm.certificate_type_id}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    certificate_type_id: e.target.value,
+                  })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+              >
+                {data.certificate_types.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.code} — {t.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Nomor Sertifikat <span className="text-[var(--danger)]">*</span>
+              </label>
+              <input
+                type="text"
+                required
+                value={editForm.certificate_number}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, certificate_number: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Account Officer
+              </label>
+              <select
+                value={editForm.account_officer_id}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, account_officer_id: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+              >
+                <option value="">-- Sesuai Perusahaan --</option>
+                {aoList.map((ao) => (
+                  <option key={ao.id} value={ao.id}>
+                    {ao.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Objek / Instalasi / Alat
+              </label>
+              <input
+                type="text"
+                value={editForm.object_description}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, object_description: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Lokasi Objek
+              </label>
+              <input
+                type="text"
+                value={editForm.location}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, location: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Tanggal Terbit <span className="text-[var(--danger)]">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={editForm.issue_date}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, issue_date: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Tanggal Expired <span className="text-[var(--danger)]">*</span>
+              </label>
+              <input
+                type="date"
+                required
+                value={editForm.valid_until}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, valid_until: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Inspeksi Berkala Berikutnya (Opsional)
+              </label>
+              <input
+                type="date"
+                value={editForm.next_inspection_date}
+                onChange={(e) =>
+                  setEditForm({
+                    ...editForm,
+                    next_inspection_date: e.target.value,
+                  })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
+              />
+            </div>
+          </div>
+
+          {editError && (
+            <p className="rounded-[var(--radius-md)] border border-[#B42318]/25 bg-[#FDE8E7] px-3 py-2 text-xs font-medium text-[#B42318]">
+              {editError}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-2 border-t border-[var(--gray-200)] pt-4">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setEditingCert(null)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" loading={editSaving}>
+              Simpan Perubahan
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Modal Hapus Sertifikat */}
+      <Modal
+        open={Boolean(deletingCert)}
+        onClose={() => setDeletingCert(null)}
+        title="Hapus Sertifikat"
+        subtitle={
+          deletingCert
+            ? `Sertifikat ${deletingCert.certificate_number} akan diarsipkan (soft delete) dan sisa reminder terjadwal akan dibatalkan.`
+            : undefined
+        }
+        size="sm"
+      >
+        <form onSubmit={submitDelete} className="space-y-4">
+          <div className="flex items-start gap-2 rounded-md bg-[#FDE8E7] p-3 text-xs text-[#B42318]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Data yang dihapus tetap tercatat pada Audit Log dan tidak tampil di registri aktif.
+            </span>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[var(--gray-700)]">
+              Alasan Penghapusan <span className="text-[var(--danger)]">*</span>
+            </label>
+            <textarea
+              rows={3}
+              required
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Misal: Duplikasi entri atau salah input sertifikat."
+              className="mt-1 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] p-3 text-sm"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDeletingCert(null)}
+            >
+              Batal
+            </Button>
+            <Button type="submit" variant="danger" loading={deleting}>
+              <Trash2 className="h-4 w-4" />
+              Hapus Sertifikat
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

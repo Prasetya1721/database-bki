@@ -21,6 +21,10 @@ import {
 } from "../types";
 import { createSeedDatabase } from "./seed";
 import { broadcastRealtime } from "./events";
+import {
+  dispatchPortalWebhookIfEnabled,
+  ensureDevPortalConfig,
+} from "./portal-bridge";
 
 const IS_SERVERLESS = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
@@ -44,16 +48,19 @@ async function ensureDirs() {
 
 export async function readDb(): Promise<CertTrackDatabase> {
   if (IS_SERVERLESS && globalForDb.__certtrackDb) {
+    ensureDevPortalConfig(globalForDb.__certtrackDb);
     return globalForDb.__certtrackDb;
   }
   await ensureDirs();
   try {
     const raw = await fs.readFile(DB_FILE, "utf8");
     const parsed = JSON.parse(raw) as CertTrackDatabase;
+    ensureDevPortalConfig(parsed);
     if (IS_SERVERLESS) globalForDb.__certtrackDb = parsed;
     return parsed;
   } catch {
     const seeded = createSeedDatabase();
+    ensureDevPortalConfig(seeded);
     if (IS_SERVERLESS) globalForDb.__certtrackDb = seeded;
     await fs.writeFile(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
     return seeded;
@@ -79,7 +86,9 @@ export async function mutateDb<T>(
     await fs.writeFile(tmpPath, JSON.stringify(db, null, 2), "utf8");
     await fs.rename(tmpPath, DB_FILE);
     if (broadcast) {
-      broadcastRealtime(broadcast);
+      const emitted = broadcastRealtime(broadcast);
+      const portalCfg = ensureDevPortalConfig(db);
+      void dispatchPortalWebhookIfEnabled(portalCfg, emitted);
     }
     return result;
   });

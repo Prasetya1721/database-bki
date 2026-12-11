@@ -375,6 +375,49 @@ export interface AppSettings {
   default_ao_contact: string;
 }
 
+export type PortalSyncMode = "webhook_sse" | "supabase_realtime" | "hybrid";
+
+export type PortalSyncEntity =
+  | "certificates"
+  | "certificate_documents"
+  | "submissions"
+  | "orders"
+  | "order_status_history"
+  | "notifications"
+  | "reminders"
+  | "companies";
+
+export interface DevPortalConfig {
+  enabled: boolean;
+  mode: PortalSyncMode;
+  portal_base_url: string;
+  portal_webhook_url: string;
+  shared_sync_secret: string;
+  cors_allowed_origins: string[];
+  supabase_url: string;
+  supabase_anon_key: string;
+  supabase_service_role_key: string;
+  realtime_channel: string;
+  sync_entities: PortalSyncEntity[];
+  heartbeat_interval_ms: number;
+  retry_max_attempts: number;
+  updated_at: string;
+  updated_by: string | null;
+}
+
+export interface PortalSyncLog {
+  id: string;
+  direction: "DB_TO_PORTAL" | "PORTAL_TO_DB" | "TEST";
+  transport: "WEBHOOK" | "SSE" | "SUPABASE" | "SNAPSHOT";
+  entity: string;
+  action: string;
+  status: "OK" | "FAILED" | "SKIPPED";
+  http_status: number | null;
+  latency_ms: number | null;
+  message: string;
+  at: string;
+}
+
 export interface CertTrackDatabase {
   staff_profiles: StaffProfile[];
   companies: Company[];
@@ -395,6 +438,7 @@ export interface CertTrackDatabase {
   notifications: NotificationItem[];
   audit_logs: AuditLog[];
   app_settings: AppSettings;
+  dev_portal_config?: DevPortalConfig;
   sequences: {
     submission: number;
     order: number;

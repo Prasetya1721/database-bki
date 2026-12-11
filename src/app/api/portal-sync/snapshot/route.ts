@@ -1,0 +1,105 @@
+import { NextResponse } from "next/server";
+import { readDb } from "@/lib/server/db";
+import {
+  buildPortalCorsHeaders,
+  ensureDevPortalConfig,
+  recordPortalSyncLog,
+  verifyPortalAuth,
+} from "@/lib/server/portal-bridge";
+
+export const dynamic = "force-dynamic";
+
+export async function OPTIONS(req: Request) {
+  const db = await readDb();
+  const cfg = ensureDevPortalConfig(db);
+  return new Response(null, {
+    status: 204,
+    headers: buildPortalCorsHeaders(cfg, req.headers.get("origin")),
+  });
+}
+
+export async function GET(req: Request) {
+  const started = Date.now();
+  const db = await readDb();
+  const cfg = ensureDevPortalConfig(db);
+  const corsHeaders = buildPortalCorsHeaders(cfg, req.headers.get("origin"));
+
+  if (!cfg.enabled) {
+    return NextResponse.json(
+      { error: "Bridge realtime portal sedang dinonaktifkan." },
+      { status: 503, headers: corsHeaders }
+    );
+  }
+
+  const url = new URL(req.url);
+  if (!verifyPortalAuth(cfg, req, undefined, url.searchParams.get("secret"))) {
+    return NextResponse.json(
+      { error: "Unauthorized snapshot request." },
+      { status: 401, headers: corsHeaders }
+    );
+  }
+
+  const companyId = url.searchParams.get("company_id")?.trim() || null;
+  const since = url.searchParams.get("since")?.trim() || null;
+  const entities = new Set(cfg.sync_entities);
+
+  const filterByCompanyAndSince = <
+    T extends { company_id?: string | null; updated_at?: string; created_at?: string }
+  >(
+    items: T[]
+  ) =>
+    items.filter((item) => {
+      if (companyId && item.company_id !== companyId) return false;
+      if (since) {
+        const ts = item.updated_at || item.created_at || "";
+        if (ts && ts < since) return false;
+      }
+      return true;
+    });
+
+  const payload = {
+    server_time: new Date().toISOString(),
+    mode: cfg.mode,
+    realtime_channel: cfg.realtime_channel,
+    certificate_types: db.certificate_types.filter((t) => t.is_active),
+    companies: entities.has("companies")
+      ? db.companies.filter((c) => !c.deleted_at && (!companyId || c.id === companyId))
+      : [],
+    certificates: entities.has("certificates")
+      ? filterByCompanyAndSince(db.certificates.filter((c) => !c.deleted_at))
+      : [],
+    certificate_documents: entities.has("certificate_documents")
+      ? filterByCompanyAndSince(
+          db.certificate_documents.filter((d) => !d.deleted_at && d.visible_in_portal)
+        )
+      : [],
+    submissions: entities.has("submissions")
+      ? filterByCompanyAndSince(db.submissions)
+      : [],
+    orders: entities.has("orders") ? filterByCompanyAndSince(db.orders) : [],
+    order_status_history: entities.has("order_status_history")
+      ? db.order_status_history.filter((h) => h.visible_in_portal)
+      : [],
+    notifications: entities.has("notifications")
+      ? filterByCompanyAndSince(
+          db.notifications.filter((n) => n.audience === "PORTAL")
+        )
+      : [],
+    reminders: entities.has("reminders")
+      ? db.reminders.filter((r) => r.channel === "INAPP")
+      : [],
+  };
+
+  recordPortalSyncLog({
+    direction: "DB_TO_PORTAL",
+    transport: "SNAPSHOT",
+    entity: "system",
+    action: "SYNC",
+    status: "OK",
+    http_status: 200,
+    latency_ms: Date.now() - started,
+    message: `Snapshot diambil${companyId ? ` untuk perusahaan ${companyId}` : " (semua entitas)"}`,
+  });
+
+  return NextResponse.json(payload, { headers: corsHeaders });
+}

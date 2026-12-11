@@ -10,9 +10,19 @@ import { todayWibStr } from "@/lib/date-wib";
 import { hasPermission } from "@/lib/rbac";
 
 function addMonthsStr(dateStr: string, months: number): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return "";
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1 + months, d));
+  if (Number.isNaN(dt.getTime())) return "";
   return dt.toISOString().slice(0, 10);
+}
+
+function resolvePeriodYears(months?: number | null): number | "manual" {
+  if (months && months % 12 === 0) {
+    const years = months / 12;
+    if (years >= 1 && years <= 5) return years;
+  }
+  return "manual";
 }
 
 function NewCertificateFormInner() {
@@ -35,7 +45,7 @@ function NewCertificateFormInner() {
   const today = todayWibStr();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [periodYears, setPeriodYears] = useState(1);
+  const [periodYears, setPeriodYears] = useState<number | "manual">(1);
   const [reminderDays, setReminderDays] = useState(90);
   const [companyQuery, setCompanyQuery] = useState("");
   const [companyPage, setCompanyPage] = useState(1);
@@ -61,6 +71,7 @@ function NewCertificateFormInner() {
         (t) => t.id === sourceCert.certificate_type_id
       );
       const months = cType?.default_validity_months ?? 12;
+      setPeriodYears(resolvePeriodYears(months));
       setForm({
         company_id: sourceCert.company_id,
         certificate_type_id: sourceCert.certificate_type_id,
@@ -76,14 +87,13 @@ function NewCertificateFormInner() {
       });
     } else if (!form.certificate_type_id && data.certificate_types[0]) {
       const firstType = data.certificate_types[0];
+      const months = firstType.default_validity_months ?? 12;
+      setPeriodYears(resolvePeriodYears(months));
       setForm((prev) => ({
         ...prev,
         company_id: prev.company_id || data.companies[0]?.id || "",
         certificate_type_id: firstType.id,
-        valid_until: addMonthsStr(
-          prev.issue_date,
-          firstType.default_validity_months ?? 12
-        ),
+        valid_until: addMonthsStr(prev.issue_date, months),
       }));
     }
   }, [data, sourceCert, today, form.certificate_type_id]);
@@ -113,6 +123,7 @@ function NewCertificateFormInner() {
   function handleTypeChange(typeId: string) {
     const t = data!.certificate_types.find((x) => x.id === typeId);
     const months = t?.default_validity_months ?? 12;
+    setPeriodYears(resolvePeriodYears(months));
     setForm((prev) => ({
       ...prev,
       certificate_type_id: typeId,
@@ -126,8 +137,8 @@ function NewCertificateFormInner() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (form.valid_until <= form.issue_date) {
-      setError("Tanggal berlaku sampai harus setelah tanggal terbit.");
+    if (!form.valid_until || form.valid_until <= form.issue_date) {
+      setError("Tanggal expired harus setelah tanggal terbit.");
       return;
     }
 
@@ -368,7 +379,17 @@ function NewCertificateFormInner() {
               type="date"
               required
               value={form.issue_date}
-              onChange={(e) => setForm({ ...form, issue_date: e.target.value })}
+              onChange={(e) => {
+                const nextIssueDate = e.target.value;
+                setForm((prev) => ({
+                  ...prev,
+                  issue_date: nextIssueDate,
+                  valid_until:
+                    typeof periodYears === "number"
+                      ? addMonthsStr(nextIssueDate, periodYears * 12)
+                      : prev.valid_until,
+                }));
+              }}
               className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
             />
           </div>
@@ -380,7 +401,12 @@ function NewCertificateFormInner() {
             <select
               value={periodYears}
               onChange={(e) => {
-                const y = Number(e.target.value);
+                const val = e.target.value;
+                if (val === "manual") {
+                  setPeriodYears("manual");
+                  return;
+                }
+                const y = Number(val);
                 setPeriodYears(y);
                 setForm((prev) => ({
                   ...prev,
@@ -394,7 +420,24 @@ function NewCertificateFormInner() {
                   {y} Tahun
                 </option>
               ))}
+              <option value="manual">Manual</option>
             </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[var(--gray-700)]">
+              Tanggal Expired <span className="text-[var(--danger)]">*</span>
+            </label>
+            <input
+              type="date"
+              required
+              value={form.valid_until}
+              onChange={(e) => {
+                setPeriodYears("manual");
+                setForm({ ...form, valid_until: e.target.value });
+              }}
+              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
+            />
           </div>
 
           <div>

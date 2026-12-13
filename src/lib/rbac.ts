@@ -1,4 +1,4 @@
-import { StaffRole } from "./types";
+import { PortalRole, StaffRole } from "./types";
 
 export const ROLE_LABELS: Record<StaffRole, string> = {
   developer: "Developer (Akses Khusus)",
@@ -7,6 +7,12 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
   marketing: "Staf Marketing / AO",
   surveyor: "Surveyor / Inspektur",
   viewer: "Manajemen (Viewer)",
+};
+
+export const PORTAL_ROLE_LABELS: Record<PortalRole, string> = {
+  company_admin: "Admin Perusahaan",
+  company_staff: "Staf Perusahaan",
+  company_viewer: "Viewer Perusahaan",
 };
 
 export type Permission =
@@ -80,4 +86,8 @@ const MATRIX: Record<StaffRole, Permission[]> = {
 
 export function hasPermission(role: StaffRole, permission: Permission): boolean {
   return MATRIX[role]?.includes(permission) ?? false;
+}
+
+export function isUserAdminRole(role: StaffRole): boolean {
+  return role === "developer" || role === "super_admin";
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCompanyScopeIds } from "@/lib/company-hierarchy";
 import { readDb } from "@/lib/server/db";
+import { sanitizePortalUser } from "@/lib/server/session";
 import {
   buildPortalCorsHeaders,
   ensureDevPortalConfig,
@@ -105,6 +106,14 @@ export async function GET(req: Request) {
       : [],
     reminders: entities.has("reminders")
       ? db.reminders.filter((r) => r.channel === "INAPP")
+      : [],
+    portal_users: entities.has("portal_users")
+      ? filterByCompanyAndSince(db.portal_users).map(sanitizePortalUser)
+      : [],
+    portal_invitations: entities.has("portal_users")
+      ? db.portal_invitations.filter(
+          (inv) => !scopeIds || scopeIds.has(inv.company_id)
+        )
       : [],
   };
 

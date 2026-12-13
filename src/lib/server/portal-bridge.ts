@@ -17,6 +17,7 @@ export const ALL_SYNC_ENTITIES: { id: PortalSyncEntity; label: string }[] = [
   { id: "notifications", label: "Notifikasi Portal (notifications)" },
   { id: "reminders", label: "Reminder Terjadwal (reminders)" },
   { id: "companies", label: "Data Perusahaan (companies)" },
+  { id: "portal_users", label: "Pengguna Portal Customer (portal_users)" },
 ];
 
 export interface LastSyncTelemetry {

@@ -22,11 +22,13 @@ import {
   ShieldAlert,
   Terminal,
   Trash2,
+  Users,
   Wifi,
   WifiOff,
   XCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
+import { UserManagementPanel } from "@/components/users/UserManagementPanel";
 import { formatDateTimeWib } from "@/lib/date-wib";
 import {
   PortalSyncEntity,
@@ -132,6 +134,7 @@ export default function DeveloperConsolePage() {
   } | null>(null);
 
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("env");
+  const [devTab, setDevTab] = useState<"bridge" | "users">("bridge");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [origin, setOrigin] = useState("http://localhost:3000");
 
@@ -684,7 +687,42 @@ export async function POST(req: Request) {
           </div>
         )}
 
-        {/* Kartu Ringkasan Telemetri */}
+        {/* Navigasi Tab Dev Console */}
+        <div className="flex border-b border-[var(--gray-200)] gap-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setDevTab("bridge")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap cursor-pointer ${
+              devTab === "bridge"
+                ? "border-[#0B4A9E] text-[#0B4A9E]"
+                : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"
+            }`}
+          >
+            <Radio className="h-4 w-4" />
+            Bridge Realtime Portal
+          </button>
+          <button
+            type="button"
+            onClick={() => setDevTab("users")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap cursor-pointer ${
+              devTab === "users"
+                ? "border-[#0B4A9E] text-[#0B4A9E]"
+                : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            Manajemen User (Internal &amp; Portal)
+          </button>
+        </div>
+
+        {devTab === "users" ? (
+          <UserManagementPanel
+            mode="all"
+            onNotify={(type, text) => setNotice({ type, text })}
+          />
+        ) : (
+          <>
+            {/* Kartu Ringkasan Telemetri */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
             <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
@@ -1260,6 +1298,8 @@ export async function POST(req: Request) {
             </table>
           </div>
         </div>
+          </>
+        )}
       </main>
     </div>
   );

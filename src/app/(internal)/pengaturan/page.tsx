@@ -3,35 +3,23 @@
 import React, { useState } from "react";
 import {
   FileClock,
+  Globe,
   Palette,
-  Plus,
   Settings2,
   Shield,
   Users,
 } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
 import { Button } from "@/components/ui/Button";
-import { Modal } from "@/components/ui/Modal";
+import { UserManagementPanel } from "@/components/users/UserManagementPanel";
 import { formatDateTimeWib } from "@/lib/date-wib";
 import { ROLE_LABELS, hasPermission } from "@/lib/rbac";
-import { StaffProfile, StaffRole } from "@/lib/types";
 
-type SettingsTab = "users" | "audit" | "system";
+type SettingsTab = "users" | "portal_users" | "audit" | "system";
 
 export default function PengaturanPage() {
   const { data, refresh, notifyToast } = useAppData();
   const [tab, setTab] = useState<SettingsTab>("users");
-
-  const [staffModal, setStaffModal] = useState(false);
-  const [staffForm, setStaffForm] = useState({
-    id: "",
-    full_name: "",
-    email: "",
-    phone: "",
-    role: "marketing" as StaffRole,
-    status: "aktif" as "aktif" | "nonaktif",
-    mfa_enabled: false,
-  });
   const [saving, setSaving] = useState(false);
 
   const [sysForm, setSysForm] = useState({
@@ -51,57 +39,6 @@ export default function PengaturanPage() {
     data.currentUser.role,
     "settings:write"
   );
-
-  function openStaffModal(s?: Omit<StaffProfile, "password_hash">) {
-    if (s) {
-      setStaffForm({
-        id: s.id,
-        full_name: s.full_name,
-        email: s.email,
-        phone: s.phone ?? "",
-        role: s.role,
-        status: s.status === "nonaktif" ? "nonaktif" : "aktif",
-        mfa_enabled: s.mfa_enabled,
-      });
-    } else {
-      setStaffForm({
-        id: "",
-        full_name: "",
-        email: "",
-        phone: "",
-        role: "marketing",
-        status: "aktif",
-        mfa_enabled: false,
-      });
-    }
-    setStaffModal(true);
-  }
-
-  async function saveStaff(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const res = await fetch("/api/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          kind: "staff",
-          ...staffForm,
-          id: staffForm.id || undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        notifyToast("error", json.error || "Gagal menyimpan pengguna.");
-        return;
-      }
-      notifyToast("success", "Data pengguna internal disimpan.");
-      setStaffModal(false);
-      await refresh();
-    } finally {
-      setSaving(false);
-    }
-  }
 
   async function saveSettings(e: React.FormEvent) {
     e.preventDefault();
@@ -128,7 +65,7 @@ export default function PengaturanPage() {
           Pengguna, Pengaturan & Audit Log
         </h1>
         <p className="mt-1 text-sm text-[var(--gray-500)]">
-          Manajemen hak akses internal (RBAC), jejak audit permanen, dan parameter sistem
+          Manajemen user internal (RBAC) dan user Portal Customer untuk Super Admin &amp; Developer, audit log, dan parameter sistem
         </p>
       </div>
 
@@ -143,8 +80,23 @@ export default function PengaturanPage() {
           }`}
         >
           <Users className="h-4 w-4" />
-          Pengguna Internal ({data.staff_profiles.length})
+          User Internal ({data.staff_profiles.length})
         </button>
+
+        {canManageStaff && (
+          <button
+            type="button"
+            onClick={() => setTab("portal_users")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap cursor-pointer ${
+              tab === "portal_users"
+                ? "border-[var(--primary)] text-[var(--primary)]"
+                : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"
+            }`}
+          >
+            <Globe className="h-4 w-4" />
+            User Portal Customer ({data.portal_users.length})
+          </button>
+        )}
 
         {canReadAudit && (
           <button
@@ -175,81 +127,77 @@ export default function PengaturanPage() {
         </button>
       </div>
 
-      {/* Tab Pengguna */}
-      {tab === "users" && (
-        <div className="space-y-4">
-          {canManageStaff && (
-            <div className="flex justify-end">
-              <Button onClick={() => openStaffModal()}>
-                <Plus className="h-4 w-4" />
-                Tambah Staf Internal
-              </Button>
+      {/* Tab User Internal */}
+      {tab === "users" &&
+        (canManageStaff ? (
+          <UserManagementPanel
+            mode="internal"
+            onNotify={notifyToast}
+            onMutated={refresh}
+          />
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-[var(--radius-md)] border border-[var(--gray-200)] bg-[var(--gray-50)] px-4 py-3 text-xs text-[var(--gray-600)]">
+              Hanya <strong>Super Admin</strong> dan <strong>Developer</strong> yang dapat mengelola user internal dan Portal Customer.
             </div>
-          )}
-
-          <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white shadow-[var(--shadow-sm)]">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead className="bg-[var(--gray-50)] border-b border-[var(--gray-200)] text-xs font-semibold uppercase text-[var(--gray-500)]">
-                  <tr>
-                    <th className="px-4 py-3">Nama & Email</th>
-                    <th className="px-4 py-3">Peran RBAC</th>
-                    <th className="px-4 py-3">MFA</th>
-                    <th className="px-4 py-3">Status</th>
-                    {canManageStaff && (
-                      <th className="px-4 py-3 text-right">Aksi</th>
-                    )}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--gray-200)]">
-                  {data.staff_profiles.map((s) => (
-                    <tr key={s.id} className="hover:bg-[var(--brand-blue-50)]">
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-[var(--gray-900)]">
-                          {s.full_name}
-                        </p>
-                        <p className="text-xs text-[var(--gray-500)]">
-                          {s.email} · {s.phone || "-"}
-                        </p>
-                      </td>
-                      <td className="px-4 py-3 text-xs font-medium">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-blue-50)] px-2.5 py-0.5 text-[var(--brand-blue-700)]">
-                          <Shield className="h-3 w-3" />
-                          {ROLE_LABELS[s.role]}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-xs">
-                        {s.mfa_enabled ? "Aktif" : "Opsional"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                            s.status === "aktif"
-                              ? "bg-[#E7F6EC] text-[#0F7B3F]"
-                              : "bg-[#EEF0F3] text-[#475467]"
-                          }`}
-                        >
-                          {s.status === "aktif" ? "Aktif" : "Nonaktif"}
-                        </span>
-                      </td>
-                      {canManageStaff && (
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => openStaffModal(s)}
-                            className="text-xs font-medium text-[var(--primary)] hover:underline cursor-pointer"
-                          >
-                            Ubah
-                          </button>
-                        </td>
-                      )}
+            <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white shadow-[var(--shadow-sm)]">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead className="bg-[var(--gray-50)] border-b border-[var(--gray-200)] text-xs font-semibold uppercase text-[var(--gray-500)]">
+                    <tr>
+                      <th className="px-4 py-3">Nama &amp; Email</th>
+                      <th className="px-4 py-3">Peran RBAC</th>
+                      <th className="px-4 py-3">MFA</th>
+                      <th className="px-4 py-3">Status</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--gray-200)]">
+                    {data.staff_profiles.map((s) => (
+                      <tr key={s.id} className="hover:bg-[var(--brand-blue-50)]">
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-[var(--gray-900)]">
+                            {s.full_name}
+                          </p>
+                          <p className="text-xs text-[var(--gray-500)]">
+                            {s.email} · {s.phone || "-"}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-xs font-medium">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--brand-blue-50)] px-2.5 py-0.5 text-[var(--brand-blue-700)]">
+                            <Shield className="h-3 w-3" />
+                            {ROLE_LABELS[s.role]}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {s.mfa_enabled ? "Aktif" : "Opsional"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                              s.status === "aktif"
+                                ? "bg-[#E7F6EC] text-[#0F7B3F]"
+                                : "bg-[#EEF0F3] text-[#475467]"
+                            }`}
+                          >
+                            {s.status === "aktif" ? "Aktif" : "Nonaktif"}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
+        ))}
+
+      {/* Tab User Portal Customer (Khusus Super Admin & Developer) */}
+      {tab === "portal_users" && canManageStaff && (
+        <UserManagementPanel
+          mode="portal"
+          onNotify={notifyToast}
+          onMutated={refresh}
+        />
       )}
 
       {/* Tab Audit Log (Super Admin) */}
@@ -421,119 +369,6 @@ export default function PengaturanPage() {
         </div>
       )}
 
-      {/* Modal Tambah / Edit Staf */}
-      <Modal
-        open={staffModal}
-        onClose={() => setStaffModal(false)}
-        title={staffForm.id ? "Ubah Staf Internal" : "Tambah Staf Internal"}
-        size="sm"
-      >
-        <form onSubmit={saveStaff} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              Nama Lengkap <span className="text-[var(--danger)]">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={staffForm.full_name}
-              onChange={(e) =>
-                setStaffForm({ ...staffForm, full_name: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
-            />
-          </div>
-          {!staffForm.id && (
-            <div>
-              <label className="block text-xs font-medium text-[var(--gray-700)]">
-                Email BKI <span className="text-[var(--danger)]">*</span>
-              </label>
-              <input
-                type="email"
-                required
-                value={staffForm.email}
-                onChange={(e) =>
-                  setStaffForm({ ...staffForm, email: e.target.value })
-                }
-                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
-              />
-            </div>
-          )}
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              Nomor Telepon / WhatsApp
-            </label>
-            <input
-              type="text"
-              value={staffForm.phone}
-              onChange={(e) =>
-                setStaffForm({ ...staffForm, phone: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              Peran RBAC
-            </label>
-            <select
-              value={staffForm.role}
-              onChange={(e) =>
-                setStaffForm({
-                  ...staffForm,
-                  role: e.target.value as StaffRole,
-                })
-              }
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
-            >
-              {(Object.keys(ROLE_LABELS) as StaffRole[])
-                .filter((r) => r !== "developer")
-                .map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
-            </select>
-          </div>
-          <div className="flex items-center justify-between text-xs">
-            <label className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={staffForm.mfa_enabled}
-                onChange={(e) =>
-                  setStaffForm({ ...staffForm, mfa_enabled: e.target.checked })
-                }
-              />
-              Wajib MFA saat login
-            </label>
-            <select
-              value={staffForm.status}
-              onChange={(e) =>
-                setStaffForm({
-                  ...staffForm,
-                  status: e.target.value as "aktif" | "nonaktif",
-                })
-              }
-              className="h-8 rounded border border-[var(--gray-300)] bg-white px-2"
-            >
-              <option value="aktif">Aktif</option>
-              <option value="nonaktif">Nonaktif</option>
-            </select>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setStaffModal(false)}
-            >
-              Batal
-            </Button>
-            <Button type="submit" loading={saving}>
-              Simpan
-            </Button>
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

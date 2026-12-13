@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { hasPermission } from "@/lib/rbac";
 import { readDb } from "@/lib/server/db";
-import { getSessionStaff, sanitizeStaff } from "@/lib/server/session";
+import {
+  getSessionStaff,
+  sanitizePortalUser,
+  sanitizeStaff,
+} from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +21,7 @@ export async function GET() {
     currentUser: user,
     staff_profiles: db.staff_profiles.map(sanitizeStaff),
     companies: db.companies.filter((c) => !c.deleted_at),
-    portal_users: db.portal_users,
+    portal_users: db.portal_users.map(sanitizePortalUser),
     portal_invitations: db.portal_invitations,
     reminder_profiles: db.reminder_profiles,
     reminder_templates: db.reminder_templates,

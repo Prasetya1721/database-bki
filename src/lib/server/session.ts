@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
-import { StaffProfile, StaffRole } from "../types";
+import { PortalUser, StaffProfile, StaffRole } from "../types";
 import { readDb } from "./db";
 import {
   DEV_STAFF_ID,
@@ -103,10 +103,28 @@ export async function getSessionStaff(): Promise<
   return { ...safe, mfaVerified: payload.mfaVerified };
 }
 
+export async function getSessionStaffOrDev(): Promise<
+  (Omit<StaffProfile, "password_hash"> & { mfaVerified: boolean }) | null
+> {
+  const staff = await getSessionStaff();
+  if (staff) return staff;
+  const devSession = await getDeveloperSession();
+  if (devSession) return getVirtualDeveloperStaff();
+  return null;
+}
+
 export function sanitizeStaff(
   staff: StaffProfile
 ): Omit<StaffProfile, "password_hash"> {
   const { password_hash: _ph, ...safe } = staff;
+  void _ph;
+  return safe;
+}
+
+export function sanitizePortalUser(
+  portalUser: PortalUser
+): Omit<PortalUser, "password_hash"> {
+  const { password_hash: _ph, ...safe } = portalUser;
   void _ph;
   return safe;
 }

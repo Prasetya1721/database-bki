@@ -119,14 +119,17 @@ export interface Company {
   deleted_at: string | null;
 }
 
+export type PortalRole = "company_admin" | "company_staff" | "company_viewer";
+
 export interface PortalUser {
   id: string;
   company_id: string;
   full_name: string;
   email: string;
   phone: string | null;
-  role: "company_admin" | "company_staff" | "company_viewer";
+  role: PortalRole;
   status: UserStatus;
+  password_hash?: string;
   last_login_at: string | null;
   created_at: string;
   updated_at: string;
@@ -405,7 +408,8 @@ export type PortalSyncEntity =
   | "order_status_history"
   | "notifications"
   | "reminders"
-  | "companies";
+  | "companies"
+  | "portal_users";
 
 export interface DevPortalConfig {
   enabled: boolean;

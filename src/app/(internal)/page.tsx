@@ -9,9 +9,11 @@ import {
   CheckCircle2,
   ClockAlert,
   FilePlus2,
+  Inbox,
   MailCheck,
   OctagonAlert,
   Play,
+  ReceiptText,
   RefreshCw,
   Table2,
   BarChart2,
@@ -174,10 +176,34 @@ export default function DashboardPage() {
 
   if (!data) return null;
   const canWriteCert = hasPermission(data.currentUser.role, "certificate:write");
+  const canManageOrder =
+    hasPermission(data.currentUser.role, "submission:review") ||
+    hasPermission(data.currentUser.role, "order:write");
   const canDispatch = hasPermission(
     data.currentUser.role,
     "reminder:send_manual"
   );
+
+  const pipelineStats = {
+    pendingSubmissions: data.submissions.filter(
+      (s) => s.status === "DIKIRIM" || s.status === "DITINJAU"
+    ).length,
+    pendingPo: data.orders.filter(
+      (o) =>
+        o.status !== "SELESAI" &&
+        o.status !== "DIBATALKAN" &&
+        (!o.po_status ||
+          o.po_status === "MENUNGGU_PO" ||
+          o.po_status === "PO_DIKIRIM" ||
+          o.po_status === "PO_DITOLAK")
+    ).length,
+    readyOrders: data.orders.filter(
+      (o) =>
+        o.status !== "SELESAI" &&
+        o.status !== "DIBATALKAN" &&
+        (o.po_status === "PO_TERVERIFIKASI" || o.po_status === "TANPA_PO")
+    ).length,
+  };
 
   return (
     <div className="space-y-6">
@@ -204,6 +230,14 @@ export default function DashboardPage() {
               <Play className="h-4 w-4" />
               Jalankan Reminder Sekarang
             </Button>
+          )}
+          {canManageOrder && (
+            <Link href="/order?tab=submissions&new=1">
+              <Button variant="secondary">
+                <ReceiptText className="h-4 w-4" />
+                Catat Permintaan
+              </Button>
+            </Link>
           )}
           {canWriteCert && (
             <Link href="/sertifikat/baru">
@@ -322,6 +356,84 @@ export default function DashboardPage() {
             Proses penawaran / inspeksi ulang
           </p>
         </button>
+      </div>
+
+      {/* Akses Cepat Permintaan, PO & Order */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Link
+          href="/order?tab=submissions"
+          className="flex items-center justify-between rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white px-4 py-3.5 shadow-[var(--shadow-sm)] transition-colors hover:border-[#0B4A9E]/40"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#FFF4DB] text-[#9A5B00]">
+              <Inbox className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <p className="text-xs font-semibold text-[var(--gray-900)]">
+                Permintaan Masuk
+              </p>
+              <p className="text-[11px] text-[var(--gray-500)]">
+                Pengajuan Portal &amp; Manual
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-lg font-bold text-[#9A5B00] tabular-nums">
+              {pipelineStats.pendingSubmissions}
+            </span>
+            <ArrowRight className="h-4 w-4 text-[var(--gray-400)]" />
+          </div>
+        </Link>
+
+        <Link
+          href="/order?tab=po"
+          className="flex items-center justify-between rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white px-4 py-3.5 shadow-[var(--shadow-sm)] transition-colors hover:border-[#0B4A9E]/40"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#E3EEFB] text-[#0B4A9E]">
+              <ReceiptText className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <p className="text-xs font-semibold text-[var(--gray-900)]">
+                PO Customer
+              </p>
+              <p className="text-[11px] text-[var(--gray-500)]">
+                Menunggu / Perlu Verifikasi PO
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-lg font-bold text-[#0B4A9E] tabular-nums">
+              {pipelineStats.pendingPo}
+            </span>
+            <ArrowRight className="h-4 w-4 text-[var(--gray-400)]" />
+          </div>
+        </Link>
+
+        <Link
+          href="/order?tab=orders"
+          className="flex items-center justify-between rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white px-4 py-3.5 shadow-[var(--shadow-sm)] transition-colors hover:border-[#0F7B3F]/40"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#E7F6EC] text-[#0F7B3F]">
+              <CheckCircle2 className="h-4.5 w-4.5" />
+            </span>
+            <div>
+              <p className="text-xs font-semibold text-[var(--gray-900)]">
+                Order Siap Proses / Terbit
+              </p>
+              <p className="text-[11px] text-[var(--gray-500)]">
+                Inspeksi hingga Terbit Sertifikat
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-lg font-bold text-[#0F7B3F] tabular-nums">
+              {pipelineStats.readyOrders}
+            </span>
+            <ArrowRight className="h-4 w-4 text-[var(--gray-400)]" />
+          </div>
+        </Link>
       </div>
 
       {/* Baris tengah: Perlu Tindakan Minggu Ini + Widget Status Reminder */}

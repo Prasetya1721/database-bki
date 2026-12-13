@@ -10,6 +10,7 @@ import {
   Mail,
   Phone,
   Plus,
+  ReceiptText,
   Send,
   UserPlus,
 } from "lucide-react";
@@ -114,6 +115,9 @@ export default function CompanyDetailPage() {
     (s) => s.id === company.account_officer_id
   );
   const canManage = hasPermission(data.currentUser.role, "company:write");
+  const canCreateOrder =
+    hasPermission(data.currentUser.role, "submission:review") ||
+    hasPermission(data.currentUser.role, "order:write");
   const canWriteCert = hasPermission(
     data.currentUser.role,
     "certificate:write"
@@ -219,6 +223,14 @@ export default function CompanyDetailPage() {
               <UserPlus className="h-4 w-4" />
               Undang ke Portal
             </Button>
+          )}
+          {canCreateOrder && (
+            <Link href={`/order?tab=submissions&new=1&companyId=${company.id}`}>
+              <Button variant="secondary">
+                <ReceiptText className="h-4 w-4" />
+                + Permintaan
+              </Button>
+            </Link>
           )}
           {canWriteCert && (
             <Link href={`/sertifikat/baru?companyId=${company.id}`}>

@@ -1,14 +1,15 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   BarChart3,
   Bell,
   Building2,
   ChevronDown,
   ClipboardCheck,
+  ClipboardList,
   FileBadge2,
   Inbox,
   LayoutDashboard,
@@ -17,6 +18,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  ReceiptText,
   RefreshCw,
   Search,
   Settings,
@@ -35,10 +37,105 @@ const NAV_ITEMS = [
   { href: "/sertifikat", label: "Sertifikat", Icon: FileBadge2 },
   { href: "/reminder", label: "Reminder", Icon: MailCheck },
   { href: "/follow-up", label: "Follow-up", Icon: ClipboardCheck },
-  { href: "/order", label: "Order", Icon: Inbox },
+  { href: "/order?tab=submissions", label: "Permintaan", Icon: Inbox },
+  { href: "/order?tab=po", label: "PO Customer", Icon: ReceiptText },
+  { href: "/order?tab=orders", label: "Order", Icon: ClipboardList },
   { href: "/laporan", label: "Laporan", Icon: BarChart3 },
   { href: "/pengaturan", label: "Pengaturan", Icon: Settings },
 ];
+
+function SidebarNavLinks({
+  pathname,
+  collapsed,
+  pendingSubmissionsCount,
+  pendingPoCount,
+  isDeveloper,
+  onNavigate,
+}: {
+  pathname: string;
+  collapsed: boolean;
+  pendingSubmissionsCount: number;
+  pendingPoCount: number;
+  isDeveloper: boolean;
+  onNavigate: () => void;
+}) {
+  const searchParams = useSearchParams();
+  const currentTab = searchParams.get("tab") || "submissions";
+
+  const isNavActive = (href: string) => {
+    if (href === "/") return pathname === "/";
+    if (href === "/order?tab=submissions") {
+      return pathname === "/order" && currentTab === "submissions";
+    }
+    if (href === "/order?tab=po") {
+      return pathname === "/order" && currentTab === "po";
+    }
+    if (href === "/order?tab=orders") {
+      return pathname === "/order" && currentTab === "orders";
+    }
+    return pathname === href || pathname.startsWith(`${href}/`);
+  };
+
+  return (
+    <nav aria-label="Navigasi utama" className="space-y-0.5 px-2">
+      {NAV_ITEMS.map(({ href, label, Icon }) => {
+        const active = isNavActive(href);
+        const badge =
+          href === "/order?tab=submissions" && pendingSubmissionsCount > 0
+            ? pendingSubmissionsCount
+            : href === "/order?tab=po" && pendingPoCount > 0
+            ? pendingPoCount
+            : null;
+        return (
+          <Link
+            key={href}
+            href={href}
+            onClick={onNavigate}
+            title={collapsed ? label : undefined}
+            className={`relative flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+              active
+                ? "bg-[var(--brand-navy-800)] text-white before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-[var(--brand-blue-500)]"
+                : "text-white/75 hover:bg-[var(--brand-navy-800)]/60 hover:text-white"
+            }`}
+          >
+            <Icon className="h-4.5 w-4.5 shrink-0" />
+            {!collapsed && <span className="flex-1 truncate">{label}</span>}
+            {!collapsed && badge !== null && (
+              <span className="rounded-full bg-[var(--brand-blue-500)] px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">
+                {badge}
+              </span>
+            )}
+          </Link>
+        );
+      })}
+
+      {isDeveloper && (
+        <div className="mt-2 border-t border-white/10 pt-2">
+          <Link
+            href="/dev"
+            onClick={onNavigate}
+            title={collapsed ? "Dev Console (Akses Khusus)" : undefined}
+            className={`relative flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
+              pathname === "/dev" || pathname.startsWith("/dev/")
+                ? "bg-[#18A3C9]/20 text-[#38BDF8]"
+                : "text-[#7DD3FC] hover:bg-white/10 hover:text-white"
+            }`}
+          >
+            <Terminal className="h-4.5 w-4.5 shrink-0" />
+            {!collapsed && (
+              <>
+                <span className="flex-1 truncate">Dev Console</span>
+                <span className="rounded bg-[#18A3C9]/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#38BDF8]">
+                  DEV
+                </span>
+              </>
+            )}
+          </Link>
+        </div>
+      )}
+    </nav>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -67,6 +164,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pendingSubmissionsCount = useMemo(
     () =>
       (data?.submissions ?? []).filter((s) => s.status === "DIKIRIM").length,
+    [data]
+  );
+
+  const pendingPoCount = useMemo(
+    () =>
+      (data?.orders ?? []).filter(
+        (o) =>
+          o.status !== "SELESAI" &&
+          o.status !== "DIBATALKAN" &&
+          (!o.po_status ||
+            o.po_status === "MENUNGGU_PO" ||
+            o.po_status === "PO_DIKIRIM")
+      ).length,
     [data]
   );
 
@@ -120,11 +230,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     });
     router.replace("/login");
   }
-
-  const isNavActive = (href: string) => {
-    if (href === "/") return pathname === "/";
-    return pathname === href || pathname.startsWith(`${href}/`);
-  };
 
   return (
     <div className="flex min-h-screen flex-col bg-[var(--bg-page)]">
@@ -454,63 +559,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            <nav aria-label="Navigasi utama" className="space-y-0.5 px-2">
-              {NAV_ITEMS.map(({ href, label, Icon }) => {
-                const active = isNavActive(href);
-                const badge =
-                  href === "/order" && pendingSubmissionsCount > 0
-                    ? pendingSubmissionsCount
-                    : null;
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    onClick={() => setMobileOpen(false)}
-                    title={collapsed ? label : undefined}
-                    className={`relative flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
-                      active
-                        ? "bg-[var(--brand-navy-800)] text-white before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-[3px] before:rounded-r before:bg-[var(--brand-blue-500)]"
-                        : "text-white/75 hover:bg-[var(--brand-navy-800)]/60 hover:text-white"
-                    }`}
-                  >
-                    <Icon className="h-4.5 w-4.5 shrink-0" />
-                    {!collapsed && (
-                      <span className="flex-1 truncate">{label}</span>
-                    )}
-                    {!collapsed && badge !== null && (
-                      <span className="rounded-full bg-[var(--brand-blue-500)] px-2 py-0.5 text-[11px] font-semibold text-white tabular-nums">
-                        {badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-
-              {data && hasPermission(data.currentUser.role, "dev:console") && (
-                <div className="mt-2 border-t border-white/10 pt-2">
-                  <Link
-                    href="/dev"
-                    onClick={() => setMobileOpen(false)}
-                    title={collapsed ? "Dev Console (Akses Khusus)" : undefined}
-                    className={`relative flex items-center gap-3 rounded-[var(--radius-md)] px-3 py-2.5 text-sm font-medium transition-colors duration-150 ${
-                      isNavActive("/dev")
-                        ? "bg-[#18A3C9]/20 text-[#38BDF8]"
-                        : "text-[#7DD3FC] hover:bg-white/10 hover:text-white"
-                    }`}
-                  >
-                    <Terminal className="h-4.5 w-4.5 shrink-0" />
-                    {!collapsed && (
-                      <>
-                        <span className="flex-1 truncate">Dev Console</span>
-                        <span className="rounded bg-[#18A3C9]/25 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#38BDF8]">
-                          DEV
-                        </span>
-                      </>
-                    )}
-                  </Link>
-                </div>
-              )}
-            </nav>
+            <Suspense fallback={<div className="px-3 py-2 text-xs text-white/50">Memuat menu…</div>}>
+              <SidebarNavLinks
+                pathname={pathname}
+                collapsed={collapsed}
+                pendingSubmissionsCount={pendingSubmissionsCount}
+                pendingPoCount={pendingPoCount}
+                isDeveloper={Boolean(
+                  data && hasPermission(data.currentUser.role, "dev:console")
+                )}
+                onNavigate={() => setMobileOpen(false)}
+              />
+            </Suspense>
           </div>
 
           {/* Collapse button desktop */}

@@ -155,9 +155,12 @@ export async function POST(req: Request) {
             order_id: createdOrder.id,
             from_status: null,
             to_status: createdOrder.status,
-            note: poNumber
-              ? `Order dibuat dari permintaan ${submission.number} (PO: ${poNumber})`
-              : `Order dibuat dari permintaan ${submission.number}`,
+            note:
+              poStatus === "MENUNGGU_PO"
+                ? `Order dibuat dari permintaan ${submission.number}. Menunggu PO dari Customer.`
+                : poNumber
+                ? `Order dibuat dari permintaan ${submission.number} (PO: ${poNumber})`
+                : `Order dibuat dari permintaan ${submission.number}`,
             visible_in_portal: true,
             changed_by: user.id,
             changed_at: now,
@@ -179,7 +182,9 @@ export async function POST(req: Request) {
             companyId,
             "ORDER",
             `Order Baru ${createdOrder.number}`,
-            `Permintaan ${submission.number} (${cType.name}) telah diproses menjadi Order ${createdOrder.number}.`,
+            poStatus === "MENUNGGU_PO"
+              ? `Permintaan ${submission.number} (${cType.name}) diterima dan Order ${createdOrder.number} dibuat. Silakan lanjutkan dengan unggah/konfirmasi PO.`
+              : `Permintaan ${submission.number} (${cType.name}) telah diproses menjadi Order ${createdOrder.number}.`,
             `/order/${createdOrder.id}`,
             "orders",
             createdOrder.id

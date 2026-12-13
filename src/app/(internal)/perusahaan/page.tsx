@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   AlertTriangle,
   Building2,
+  GitBranch,
   Mail,
   Pencil,
   Phone,
@@ -15,18 +17,31 @@ import {
 import { useAppData } from "@/components/AppProvider";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import {
+  getChildCompanies,
+  getDescendantCompanyIds,
+  getParentCompany,
+  wouldCreateHierarchyCycle,
+} from "@/lib/company-hierarchy";
 import { hasPermission } from "@/lib/rbac";
 import { Company } from "@/lib/types";
 
-export default function CompaniesPage() {
+function CompaniesPageInner() {
+  const searchParams = useSearchParams();
+  const preParentId = searchParams.get("parentId");
+
   const { data, refresh, notifyToast, highlightedIds } = useAppData();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "aktif" | "nonaktif">("all");
+  const [hierarchyFilter, setHierarchyFilter] = useState<
+    "all" | "parent" | "subsidiary"
+  >("all");
   const [aoFilter, setAoFilter] = useState<string>("all");
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Company | null>(null);
   const [saving, setSaving] = useState(false);
+  const [handledPreParent, setHandledPreParent] = useState(false);
 
   const [deletingCompany, setDeletingCompany] = useState<Company | null>(null);
   const [deleteReason, setDeleteReason] = useState("");
@@ -35,6 +50,7 @@ export default function CompaniesPage() {
   const [form, setForm] = useState({
     code: "",
     name: "",
+    parent_company_id: "",
     npwp: "",
     address: "",
     city: "Pontianak",
@@ -63,30 +79,68 @@ export default function CompaniesPage() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (data?.companies ?? []).filter((co) => {
+    const list = data?.companies ?? [];
+    return list.filter((co) => {
       if (statusFilter !== "all" && co.status !== statusFilter) return false;
       if (aoFilter !== "all" && co.account_officer_id !== aoFilter) return false;
+      if (hierarchyFilter === "parent" && co.parent_company_id) return false;
+      if (hierarchyFilter === "subsidiary" && !co.parent_company_id) return false;
       if (q) {
-        const hay = `${co.name} ${co.code ?? ""} ${co.city ?? ""} ${co.pic_name ?? ""}`.toLowerCase();
+        const parent = getParentCompany(list, co);
+        const hay = `${co.name} ${co.code ?? ""} ${co.city ?? ""} ${co.pic_name ?? ""} ${parent?.name ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [data, search, statusFilter, aoFilter]);
+  }, [data, search, statusFilter, hierarchyFilter, aoFilter]);
+
+  useEffect(() => {
+    if (!data || !preParentId || handledPreParent) return;
+    if (!hasPermission(data.currentUser.role, "company:write")) return;
+    const parent = data.companies.find((c) => c.id === preParentId);
+    if (parent) {
+      setHandledPreParent(true);
+      setEditing(null);
+      setForm({
+        code: "",
+        name: "",
+        parent_company_id: parent.id,
+        npwp: "",
+        address: parent.address ?? "",
+        city: parent.city ?? "Pontianak",
+        province: parent.province ?? "Kalimantan Barat",
+        industry: parent.industry ?? "",
+        pic_name: "",
+        pic_title: "",
+        pic_email: "",
+        pic_whatsapp: "",
+        backup_pic_name: "",
+        backup_pic_email: "",
+        backup_pic_whatsapp: "",
+        account_officer_id: parent.account_officer_id ?? aoList[0]?.id ?? "",
+        status: "aktif",
+      });
+      setModalOpen(true);
+    }
+  }, [data, preParentId, handledPreParent, aoList]);
 
   if (!data) return null;
   const canCreate = hasPermission(data.currentUser.role, "company:write");
 
-  function openCreate() {
+  function openCreate(parentId = "") {
+    const parent = parentId
+      ? data!.companies.find((c) => c.id === parentId)
+      : null;
     setEditing(null);
     setForm({
       code: "",
       name: "",
+      parent_company_id: parentId,
       npwp: "",
-      address: "",
-      city: "Pontianak",
-      province: "Kalimantan Barat",
-      industry: "",
+      address: parent?.address ?? "",
+      city: parent?.city ?? "Pontianak",
+      province: parent?.province ?? "Kalimantan Barat",
+      industry: parent?.industry ?? "",
       pic_name: "",
       pic_title: "",
       pic_email: "",
@@ -94,7 +148,7 @@ export default function CompaniesPage() {
       backup_pic_name: "",
       backup_pic_email: "",
       backup_pic_whatsapp: "",
-      account_officer_id: aoList[0]?.id ?? "",
+      account_officer_id: parent?.account_officer_id ?? aoList[0]?.id ?? "",
       status: "aktif",
     });
     setModalOpen(true);
@@ -105,6 +159,7 @@ export default function CompaniesPage() {
     setForm({
       code: co.code ?? "",
       name: co.name,
+      parent_company_id: co.parent_company_id ?? "",
       npwp: co.npwp ?? "",
       address: co.address ?? "",
       city: co.city ?? "",
@@ -208,7 +263,7 @@ export default function CompaniesPage() {
         </div>
 
         {canCreate && (
-          <Button onClick={openCreate}>
+          <Button onClick={() => openCreate()}>
             <Plus className="h-4 w-4" />
             Tambah Perusahaan
           </Button>
@@ -238,6 +293,20 @@ export default function CompaniesPage() {
           <option value="all">Semua Status</option>
           <option value="aktif">Aktif</option>
           <option value="nonaktif">Nonaktif</option>
+        </select>
+
+        <select
+          value={hierarchyFilter}
+          onChange={(e) =>
+            setHierarchyFilter(
+              e.target.value as "all" | "parent" | "subsidiary"
+            )
+          }
+          className="h-10 rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+        >
+          <option value="all">Semua Level</option>
+          <option value="parent">Induk / Mandiri</option>
+          <option value="subsidiary">Sub / Anak Perusahaan</option>
         </select>
 
         <select
@@ -287,6 +356,20 @@ export default function CompaniesPage() {
                       c.status !== "DIPERPANJANG" &&
                       c.status !== "DICABUT"
                   ).length;
+                  const parentCo = getParentCompany(data.companies, co);
+                  const children = getChildCompanies(data.companies, co.id);
+                  const descendantIds =
+                    children.length > 0
+                      ? new Set(getDescendantCompanyIds(data.companies, co.id))
+                      : null;
+                  const subCertCount = descendantIds
+                    ? data.certificates.filter(
+                        (c) =>
+                          descendantIds.has(c.company_id) &&
+                          c.status !== "DIPERPANJANG" &&
+                          c.status !== "DICABUT"
+                      ).length
+                    : 0;
                   const ao = data.staff_profiles.find(
                     (s) => s.id === co.account_officer_id
                   );
@@ -304,12 +387,26 @@ export default function CompaniesPage() {
                       }`}
                     >
                       <td className="px-4 py-3">
-                        <Link
-                          href={`/perusahaan/${co.id}`}
-                          className="font-semibold text-[var(--gray-900)] hover:text-[var(--primary)]"
-                        >
-                          {co.name}
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            href={`/perusahaan/${co.id}`}
+                            className="font-semibold text-[var(--gray-900)] hover:text-[var(--primary)]"
+                          >
+                            {co.name}
+                          </Link>
+                          {children.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#E3EEFB] px-2 py-0.5 text-[10px] font-semibold text-[#0B4A9E]">
+                              <GitBranch className="h-3 w-3" />
+                              Induk · {children.length} Sub
+                            </span>
+                          )}
+                          {parentCo && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gray-100)] px-2 py-0.5 text-[10px] font-medium text-[var(--gray-700)]">
+                              <GitBranch className="h-3 w-3" />
+                              Sub dari {parentCo.name}
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-[var(--gray-500)]">
                           {co.code || "—"} · {co.city || "-"}
                         </p>
@@ -349,7 +446,12 @@ export default function CompaniesPage() {
                         {ao?.full_name || "Belum ditentukan"}
                       </td>
                       <td className="px-4 py-3 text-right font-semibold tabular-nums">
-                        {certCount}
+                        <span>{certCount}</span>
+                        {subCertCount > 0 && (
+                          <span className="block text-[11px] font-normal text-[#0B4A9E]">
+                            +{subCertCount} sub ({certCount + subCertCount} total)
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -409,6 +511,8 @@ export default function CompaniesPage() {
           const certCount = data.certificates.filter(
             (c) => c.company_id === co.id
           ).length;
+          const parentCo = getParentCompany(data.companies, co);
+          const children = getChildCompanies(data.companies, co.id);
           return (
             <div
               key={co.id}
@@ -428,6 +532,13 @@ export default function CompaniesPage() {
                   {certCount} sertifikat
                 </span>
               </div>
+              {(parentCo || children.length > 0) && (
+                <p className="mt-1 text-[11px] font-medium text-[#0B4A9E]">
+                  {children.length > 0
+                    ? `Perusahaan Induk · ${children.length} Sub-Perusahaan`
+                    : `Sub dari ${parentCo?.name}`}
+                </p>
+              )}
               <p className="mt-1 text-xs text-[var(--gray-500)]">
                 PIC: {co.pic_name || "-"} · {co.pic_email || "Email kosong"}
               </p>
@@ -503,6 +614,35 @@ export default function CompaniesPage() {
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm disabled:bg-[var(--gray-100)]"
               />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-medium text-[var(--gray-700)]">
+                Perusahaan Induk (Opsional — isi jika ini Sub / Anak Perusahaan)
+              </label>
+              <select
+                disabled={!canCreate}
+                value={form.parent_company_id}
+                onChange={(e) =>
+                  setForm({ ...form, parent_company_id: e.target.value })
+                }
+                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm disabled:bg-[var(--gray-100)]"
+              >
+                <option value="">
+                  -- Tidak Ada (Perusahaan Induk / Mandiri) --
+                </option>
+                {data.companies
+                  .filter(
+                    (c) =>
+                      !editing ||
+                      !wouldCreateHierarchyCycle(data.companies, editing.id, c.id)
+                  )
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.code || "-"})
+                    </option>
+                  ))}
+              </select>
             </div>
 
             <div>
@@ -718,6 +858,9 @@ export default function CompaniesPage() {
                   (c) => c.company_id === deletingCompany.id
                 ).length
               : 0;
+            const childCount = deletingCompany
+              ? getChildCompanies(data.companies, deletingCompany.id).length
+              : 0;
             return (
               <div className="flex items-start gap-2 rounded-md bg-[#FDE8E7] p-3 text-xs text-[#B42318]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -725,6 +868,8 @@ export default function CompaniesPage() {
                   {linkedCerts > 0
                     ? `Perusahaan ini memiliki ${linkedCerts} sertifikat terdaftar. Menghapus perusahaan juga akan mengarsipkan seluruh sertifikat tersebut dan membatalkan reminder yang masih mengantri.`
                     : "Data perusahaan yang dihapus tetap tersimpan pada jejak Audit Log dan tidak ditampilkan di daftar aktif."}
+                  {childCount > 0 &&
+                    ` (${childCount} sub-perusahaan di bawahnya akan dilepas menjadi perusahaan mandiri dan sertifikatnya tetap dipertahankan.)`}
                 </span>
               </div>
             );
@@ -760,5 +905,13 @@ export default function CompaniesPage() {
         </form>
       </Modal>
     </div>
+  );
+}
+
+export default function CompaniesPage() {
+  return (
+    <Suspense fallback={<div className="p-6 text-sm">Memuat daftar perusahaan…</div>}>
+      <CompaniesPageInner />
+    </Suspense>
   );
 }

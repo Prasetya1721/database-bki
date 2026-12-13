@@ -27,10 +27,22 @@ export async function POST(req: Request) {
         if (db.companies.some((c) => !c.deleted_at && c.code === code)) {
           throw new Error("Kode perusahaan sudah digunakan.");
         }
+        const parentCompanyId = body.parent_company_id
+          ? String(body.parent_company_id).trim()
+          : null;
+        if (parentCompanyId) {
+          const parentExists = db.companies.some(
+            (c) => !c.deleted_at && c.id === parentCompanyId
+          );
+          if (!parentExists) {
+            throw new Error("Perusahaan induk tidak ditemukan.");
+          }
+        }
         const record = {
           id: crypto.randomUUID(),
           code,
           name,
+          parent_company_id: parentCompanyId,
           npwp: body.npwp ? String(body.npwp).trim() : null,
           address: body.address ? String(body.address).trim() : null,
           city: body.city ? String(body.city).trim() : "Pontianak",

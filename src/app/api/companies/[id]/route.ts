@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { wouldCreateHierarchyCycle } from "@/lib/company-hierarchy";
 import { hasPermission } from "@/lib/rbac";
 import { appendAudit, mutateDb } from "@/lib/server/db";
 import { getSessionStaff } from "@/lib/server/session";
@@ -101,6 +102,25 @@ export async function PATCH(
 
         if (canFull) {
           if (body.name !== undefined) next.name = String(body.name).trim();
+          if (body.parent_company_id !== undefined) {
+            const nextParentId = body.parent_company_id
+              ? String(body.parent_company_id).trim()
+              : null;
+            if (nextParentId) {
+              const parentExists = db.companies.some(
+                (c) => !c.deleted_at && c.id === nextParentId
+              );
+              if (!parentExists) {
+                throw new Error("Perusahaan induk tidak ditemukan.");
+              }
+              if (wouldCreateHierarchyCycle(db.companies, id, nextParentId)) {
+                throw new Error(
+                  "Relasi induk-anak tidak valid (tidak boleh memilih diri sendiri atau anak perusahaan sendiri)."
+                );
+              }
+            }
+            next.parent_company_id = nextParentId;
+          }
           if (body.code !== undefined) next.code = body.code ? String(body.code).trim() : null;
           if (body.npwp !== undefined) next.npwp = body.npwp ? String(body.npwp).trim() : null;
           if (body.address !== undefined) next.address = body.address ? String(body.address).trim() : null;
@@ -199,6 +219,18 @@ export async function DELETE(
           ) {
             rem.status = "DIBATALKAN";
             rem.updated_at = now;
+          }
+        }
+
+        // Lepaskan sub-perusahaan agar tidak menjadi yatim jika induknya dihapus
+        for (const child of db.companies) {
+          if (!child.deleted_at && child.parent_company_id === id) {
+            const childBefore = { ...child };
+            child.parent_company_id = null;
+            child.updated_at = now;
+            child.updated_by = user.id;
+            child.version += 1;
+            appendAudit(db, user, "UPDATE", "companies", child.id, childBefore, child);
           }
         }
 

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, RefreshCw, Save } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
 import { Button } from "@/components/ui/Button";
+import { getParentCompany } from "@/lib/company-hierarchy";
 import { todayWibStr } from "@/lib/date-wib";
 import { hasPermission } from "@/lib/rbac";
 
@@ -231,11 +232,15 @@ function NewCertificateFormInner() {
               <option value="">-- Pilih Perusahaan --</option>
               {data.companies
                 .filter((c) => c.status === "aktif")
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} ({c.code})
-                  </option>
-                ))}
+                .map((c) => {
+                  const parentCo = getParentCompany(data.companies, c);
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.code})
+                      {parentCo ? ` — Sub dari ${parentCo.name}` : ""}
+                    </option>
+                  );
+                })}
             </select>
             <input
               type="text"
@@ -257,24 +262,32 @@ function NewCertificateFormInner() {
                   );
                   return (
                     <>
-                      {paginated.map((c) => (
-                        <button
-                          type="button"
-                          key={c.id}
-                          onClick={() => {
-                            setForm({
-                              ...form,
-                              company_id: c.id,
-                              account_officer_id: c.account_officer_id || form.account_officer_id,
-                            });
-                            setCompanyQuery("");
-                            setCompanyPage(1);
-                          }}
-                          className="block w-full px-3 py-2 text-left hover:bg-[var(--gray-50)]"
-                        >
-                          {c.name} ({c.code})
-                        </button>
-                      ))}
+                      {paginated.map((c) => {
+                        const parentCo = getParentCompany(data.companies, c);
+                        return (
+                          <button
+                            type="button"
+                            key={c.id}
+                            onClick={() => {
+                              setForm({
+                                ...form,
+                                company_id: c.id,
+                                account_officer_id: c.account_officer_id || form.account_officer_id,
+                              });
+                              setCompanyQuery("");
+                              setCompanyPage(1);
+                            }}
+                            className="block w-full px-3 py-2 text-left hover:bg-[var(--gray-50)]"
+                          >
+                            {c.name} ({c.code})
+                            {parentCo && (
+                              <span className="ml-1.5 text-xs text-[var(--gray-500)]">
+                                · Sub dari {parentCo.name}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                       {totalPages > 1 && (
                         <div className="flex justify-between border-t px-3 py-1 text-xs text-[var(--gray-500)]">
                           <button

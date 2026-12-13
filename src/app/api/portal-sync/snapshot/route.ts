@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getCompanyScopeIds } from "@/lib/company-hierarchy";
 import { readDb } from "@/lib/server/db";
 import {
   buildPortalCorsHeaders,
@@ -40,8 +41,17 @@ export async function GET(req: Request) {
   }
 
   const companyId = url.searchParams.get("company_id")?.trim() || null;
+  const includeSubsidiaries =
+    url.searchParams.get("include_subsidiaries") !== "false";
   const since = url.searchParams.get("since")?.trim() || null;
   const entities = new Set(cfg.sync_entities);
+
+  const activeCompanies = db.companies.filter((c) => !c.deleted_at);
+  const scopeIds = companyId
+    ? includeSubsidiaries
+      ? getCompanyScopeIds(activeCompanies, companyId)
+      : new Set([companyId])
+    : null;
 
   const filterByCompanyAndSince = <
     T extends { company_id?: string | null; updated_at?: string; created_at?: string }
@@ -49,7 +59,9 @@ export async function GET(req: Request) {
     items: T[]
   ) =>
     items.filter((item) => {
-      if (companyId && item.company_id !== companyId) return false;
+      if (scopeIds && (!item.company_id || !scopeIds.has(item.company_id))) {
+        return false;
+      }
       if (since) {
         const ts = item.updated_at || item.created_at || "";
         if (ts && ts < since) return false;
@@ -63,7 +75,7 @@ export async function GET(req: Request) {
     realtime_channel: cfg.realtime_channel,
     certificate_types: db.certificate_types.filter((t) => t.is_active),
     companies: entities.has("companies")
-      ? db.companies.filter((c) => !c.deleted_at && (!companyId || c.id === companyId))
+      ? activeCompanies.filter((c) => !scopeIds || scopeIds.has(c.id))
       : [],
     certificates: entities.has("certificates")
       ? filterByCompanyAndSince(db.certificates.filter((c) => !c.deleted_at))

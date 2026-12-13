@@ -20,6 +20,11 @@ import { useAppData } from "@/components/AppProvider";
 import { CertStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import {
+  getChildCompanies,
+  getCompanyScopeIds,
+  getParentCompany,
+} from "@/lib/company-hierarchy";
 import { diffDays, formatDateId, todayWibStr } from "@/lib/date-wib";
 import { hasPermission } from "@/lib/rbac";
 import { Certificate, CertStatus } from "@/lib/types";
@@ -32,6 +37,7 @@ function CertificatesRegistryInner() {
 
   const [search, setSearch] = useState("");
   const [companyFilter, setCompanyFilter] = useState("all");
+  const [includeSubCompanies, setIncludeSubCompanies] = useState(true);
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [aoFilter, setAoFilter] = useState("all");
@@ -79,10 +85,23 @@ function CertificatesRegistryInner() {
     [data]
   );
 
+  const selectedHasChildren = useMemo(() => {
+    if (!data || companyFilter === "all") return false;
+    return getChildCompanies(data.companies, companyFilter).length > 0;
+  }, [data, companyFilter]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const companies = data?.companies ?? [];
+    const companyScope =
+      companyFilter !== "all"
+        ? includeSubCompanies
+          ? getCompanyScopeIds(companies, companyFilter)
+          : new Set([companyFilter])
+        : null;
+
     return (data?.certificates ?? []).filter((c) => {
-      if (companyFilter !== "all" && c.company_id !== companyFilter) {
+      if (companyScope && !companyScope.has(c.company_id)) {
         return false;
       }
       if (typeFilter !== "all" && c.certificate_type_id !== typeFilter) {
@@ -112,6 +131,7 @@ function CertificatesRegistryInner() {
     data,
     search,
     companyFilter,
+    includeSubCompanies,
     typeFilter,
     statusFilter,
     aoFilter,
@@ -451,6 +471,17 @@ function CertificatesRegistryInner() {
                 </option>
               ))}
             </select>
+            {selectedHasChildren && (
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0B4A9E] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeSubCompanies}
+                  onChange={(e) => setIncludeSubCompanies(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-[var(--gray-300)]"
+                />
+                Sertakan sub-perusahaan
+              </label>
+            )}
           </div>
 
           {canRemind && selectedIds.size > 0 && (
@@ -543,12 +574,26 @@ function CertificatesRegistryInner() {
                         {cert.register_no || idx + 1}
                       </td>
                       <td className="px-4 py-2.5 max-w-[240px]">
-                        <Link
-                          href={`/perusahaan/${cert.company_id}`}
-                          className="block font-medium text-[var(--gray-900)] hover:text-[var(--primary)] truncate"
-                        >
-                          {co?.name || "—"}
-                        </Link>
+                        {(() => {
+                          const parentCo = co
+                            ? getParentCompany(data.companies, co)
+                            : null;
+                          return (
+                            <>
+                              <Link
+                                href={`/perusahaan/${cert.company_id}`}
+                                className="block font-medium text-[var(--gray-900)] hover:text-[var(--primary)] truncate"
+                              >
+                                {co?.name || "—"}
+                              </Link>
+                              {parentCo && (
+                                <span className="block text-[11px] text-[var(--gray-500)] truncate">
+                                  Sub dari {parentCo.name}
+                                </span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-2.5 font-semibold tabular-nums whitespace-nowrap">
                         <Link

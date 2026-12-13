@@ -86,6 +86,7 @@ export interface Company {
   id: string;
   code: string | null;
   name: string;
+  parent_company_id?: string | null;
   npwp: string | null;
   address: string | null;
   city: string | null;

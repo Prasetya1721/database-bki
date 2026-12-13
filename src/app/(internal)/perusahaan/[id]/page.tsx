@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
+  GitBranch,
   Mail,
   Phone,
   Plus,
@@ -16,6 +17,11 @@ import { useAppData } from "@/components/AppProvider";
 import { CertStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import {
+  getChildCompanies,
+  getCompanyScopeIds,
+  getParentCompany,
+} from "@/lib/company-hierarchy";
 import { diffDays, formatDateId, todayWibStr } from "@/lib/date-wib";
 import { hasPermission } from "@/lib/rbac";
 
@@ -31,17 +37,50 @@ export default function CompanyDetailPage() {
   >("company_admin");
   const [inviting, setInviting] = useState(false);
   const [lastToken, setLastToken] = useState<string | null>(null);
+  const [certScopeFilter, setCertScopeFilter] = useState<string>("all");
 
   const company = useMemo(
     () => data?.companies.find((c) => c.id === params.id),
     [data, params.id]
   );
 
-  const certs = useMemo(
+  const parentCompany = useMemo(
+    () =>
+      company && data ? getParentCompany(data.companies, company) : null,
+    [data, company]
+  );
+
+  const childCompanies = useMemo(
+    () =>
+      company && data ? getChildCompanies(data.companies, company.id) : [],
+    [data, company]
+  );
+
+  const scopeIds = useMemo(
+    () =>
+      company && data
+        ? getCompanyScopeIds(data.companies, company.id)
+        : new Set<string>(),
+    [data, company]
+  );
+
+  const ownCerts = useMemo(
     () =>
       (data?.certificates ?? []).filter((c) => c.company_id === params.id),
     [data, params.id]
   );
+
+  const allScopeCerts = useMemo(
+    () =>
+      (data?.certificates ?? []).filter((c) => scopeIds.has(c.company_id)),
+    [data, scopeIds]
+  );
+
+  const displayedCerts = useMemo(() => {
+    if (certScopeFilter === "all") return allScopeCerts;
+    if (certScopeFilter === "own") return ownCerts;
+    return allScopeCerts.filter((c) => c.company_id === certScopeFilter);
+  }, [allScopeCerts, ownCerts, certScopeFilter]);
 
   const portalUsers = useMemo(
     () =>
@@ -138,9 +177,35 @@ export default function CompanyDetailPage() {
           <p className="mt-0.5 text-xs text-[var(--gray-500)]">
             {company.code || "—"} · {company.industry || "Bidang usaha belum diisi"}
           </p>
+          {parentCompany && (
+            <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#E3EEFB] px-2.5 py-0.5 text-xs font-medium text-[#0B4A9E]">
+              <GitBranch className="h-3.5 w-3.5" />
+              Sub-Perusahaan dari{" "}
+              <Link
+                href={`/perusahaan/${parentCompany.id}`}
+                className="font-semibold underline"
+              >
+                {parentCompany.name}
+              </Link>
+            </p>
+          )}
+          {childCompanies.length > 0 && (
+            <p className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#E3EEFB] px-2.5 py-0.5 text-xs font-medium text-[#0B4A9E]">
+              <GitBranch className="h-3.5 w-3.5" />
+              Perusahaan Induk · Membawahi {childCompanies.length} Sub-Perusahaan
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {canManage && !parentCompany && (
+            <Link href={`/perusahaan?parentId=${company.id}`}>
+              <Button variant="secondary">
+                <GitBranch className="h-4 w-4" />
+                + Sub-Perusahaan
+              </Button>
+            </Link>
+          )}
           {canManage && (
             <Button
               variant="secondary"
@@ -271,18 +336,160 @@ export default function CompanyDetailPage() {
         </div>
       </div>
 
-      {/* Daftar sertifikat milik perusahaan */}
+      {/* Daftar Sub-Perusahaan (khusus Perusahaan Induk) */}
+      {(childCompanies.length > 0 || !parentCompany) && (
+        <section className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white shadow-[var(--shadow-sm)] overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--gray-200)] px-5 py-4">
+            <div className="flex items-center gap-2">
+              <GitBranch className="h-4 w-4 text-[#0B4A9E]" />
+              <h2 className="text-base font-semibold text-[var(--gray-900)]">
+                Sub / Anak Perusahaan ({childCompanies.length})
+              </h2>
+            </div>
+            {canManage && !parentCompany && (
+              <Link href={`/perusahaan?parentId=${company.id}`}>
+                <Button size="sm" variant="secondary">
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Sub-Perusahaan
+                </Button>
+              </Link>
+            )}
+          </div>
+          {childCompanies.length === 0 ? (
+            <p className="px-5 py-6 text-xs text-[var(--gray-500)]">
+              Belum ada sub-perusahaan di bawah {company.name}. Klik{" "}
+              <strong>Tambah Sub-Perusahaan</strong> untuk menambahkan anak
+              perusahaan yang memiliki sertifikat masing-masing namun tetap
+              terpantau dari perusahaan induk ini.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead className="bg-[var(--gray-50)] border-b border-[var(--gray-200)] text-xs font-semibold uppercase text-[var(--gray-500)]">
+                  <tr>
+                    <th className="px-4 py-2.5">Nama Sub-Perusahaan</th>
+                    <th className="px-4 py-2.5">Kota</th>
+                    <th className="px-4 py-2.5">PIC</th>
+                    <th className="px-4 py-2.5 text-right">Sertifikat</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--gray-200)]">
+                  {childCompanies.map((sub) => {
+                    const subCertCount = data.certificates.filter(
+                      (c) =>
+                        c.company_id === sub.id &&
+                        c.status !== "DIPERPANJANG" &&
+                        c.status !== "DICABUT"
+                    ).length;
+                    return (
+                      <tr
+                        key={sub.id}
+                        className="hover:bg-[var(--brand-blue-50)]"
+                      >
+                        <td className="px-4 py-2.5">
+                          <Link
+                            href={`/perusahaan/${sub.id}`}
+                            className="font-semibold text-[var(--primary)] hover:underline"
+                          >
+                            {sub.name}
+                          </Link>
+                          <p className="text-xs text-[var(--gray-500)]">
+                            {sub.code || "—"}
+                          </p>
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-[var(--gray-700)]">
+                          {sub.city || "—"}
+                        </td>
+                        <td className="px-4 py-2.5 text-xs text-[var(--gray-700)]">
+                          {sub.pic_name || "—"}{" "}
+                          {sub.pic_email ? `· ${sub.pic_email}` : ""}
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-xs font-semibold tabular-nums">
+                          {subCertCount}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          <span
+                            className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              sub.status === "aktif"
+                                ? "bg-[#E7F6EC] text-[#0F7B3F]"
+                                : "bg-[#EEF0F3] text-[#475467]"
+                            }`}
+                          >
+                            {sub.status === "aktif" ? "Aktif" : "Nonaktif"}
+                          </span>
+                        </td>
+                        <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap text-xs">
+                          <Link
+                            href={`/perusahaan/${sub.id}`}
+                            className="font-medium text-[var(--primary)] hover:underline"
+                          >
+                            Detail
+                          </Link>
+                          {canWriteCert && (
+                            <Link
+                              href={`/sertifikat/baru?companyId=${sub.id}`}
+                              className="font-medium text-[var(--gray-700)] hover:text-[var(--primary)] hover:underline"
+                            >
+                              + Sertifikat
+                            </Link>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Daftar sertifikat milik perusahaan (dan sub-perusahaan jika induk) */}
       <section className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white shadow-[var(--shadow-sm)] overflow-hidden">
-        <div className="border-b border-[var(--gray-200)] px-5 py-4">
-          <h2 className="text-base font-semibold text-[var(--gray-900)]">
-            Sertifikat Perusahaan ({certs.length})
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--gray-200)] px-5 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-[var(--gray-900)]">
+              {childCompanies.length > 0
+                ? `Seluruh Sertifikat (Induk & Sub-Perusahaan) (${displayedCerts.length})`
+                : `Sertifikat Perusahaan (${displayedCerts.length})`}
+            </h2>
+            {childCompanies.length > 0 && (
+              <p className="text-xs text-[var(--gray-500)]">
+                {ownCerts.length} milik induk ·{" "}
+                {allScopeCerts.length - ownCerts.length} milik sub-perusahaan
+              </p>
+            )}
+          </div>
+          {childCompanies.length > 0 && (
+            <select
+              value={certScopeFilter}
+              onChange={(e) => setCertScopeFilter(e.target.value)}
+              className="h-9 rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-xs font-medium"
+            >
+              <option value="all">
+                Semua ({allScopeCerts.length} — Induk + Sub)
+              </option>
+              <option value="own">
+                Milik Induk Saja ({ownCerts.length})
+              </option>
+              {childCompanies.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  Sub: {sub.name}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead className="bg-[var(--gray-50)] border-b border-[var(--gray-200)] text-xs font-semibold uppercase text-[var(--gray-500)]">
               <tr>
                 <th className="px-4 py-3">Nomor Sertifikat</th>
+                {childCompanies.length > 0 && (
+                  <th className="px-4 py-3">Pemilik (Induk / Sub)</th>
+                )}
                 <th className="px-4 py-3">Jenis Sertifikasi</th>
                 <th className="px-4 py-3">Objek / Lokasi</th>
                 <th className="px-4 py-3">Berlaku s.d.</th>
@@ -291,21 +498,25 @@ export default function CompanyDetailPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--gray-200)] text-sm">
-              {certs.length === 0 ? (
+              {displayedCerts.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={childCompanies.length > 0 ? 7 : 6}
                     className="px-4 py-10 text-center text-xs text-[var(--gray-500)]"
                   >
-                    Belum ada sertifikat tercatat untuk perusahaan ini.
+                    Belum ada sertifikat tercatat.
                   </td>
                 </tr>
               ) : (
-                certs.map((cert) => {
+                displayedCerts.map((cert) => {
+                  const ownerCo = data.companies.find(
+                    (x) => x.id === cert.company_id
+                  );
                   const cType = data.certificate_types.find(
                     (t) => t.id === cert.certificate_type_id
                   );
                   const days = diffDays(cert.valid_until, today);
+                  const isOwn = cert.company_id === company.id;
                   return (
                     <tr
                       key={cert.id}
@@ -319,6 +530,25 @@ export default function CompanyDetailPage() {
                           {cert.certificate_number}
                         </Link>
                       </td>
+                      {childCompanies.length > 0 && (
+                        <td className="px-4 py-3 text-xs">
+                          <Link
+                            href={`/perusahaan/${cert.company_id}`}
+                            className="font-medium text-[var(--gray-900)] hover:text-[var(--primary)] hover:underline"
+                          >
+                            {ownerCo?.name || "—"}
+                          </Link>
+                          <span
+                            className={`ml-1.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                              isOwn
+                                ? "bg-[#E3EEFB] text-[#0B4A9E]"
+                                : "bg-[var(--gray-100)] text-[var(--gray-700)]"
+                            }`}
+                          >
+                            {isOwn ? "Induk" : "Sub"}
+                          </span>
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-xs">{cType?.name}</td>
                       <td className="px-4 py-3 text-xs text-[var(--gray-700)] max-w-xs truncate">
                         {cert.object_description || cert.location || "—"}

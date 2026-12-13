@@ -4,6 +4,7 @@ import { hasPermission } from "@/lib/rbac";
 import {
   appendAudit,
   mutateDb,
+  notifyPortalCompany,
   planRemindersForCertificate,
   syncCertificateStatus,
 } from "@/lib/server/db";
@@ -121,10 +122,11 @@ export async function POST(req: Request) {
           }
         }
 
-        // Jika berasal dari Order, tautkan resulting_certificate_id
+        // Jika berasal dari Order, tautkan resulting_certificate_id & dokumen order
         if (body.order_id) {
           const ord = db.orders.find((o) => o.id === body.order_id);
           if (ord) {
+            const prevStatus = ord.status;
             ord.resulting_certificate_id = record.id;
             ord.status = "SELESAI";
             ord.completed_at = now;
@@ -133,15 +135,35 @@ export async function POST(req: Request) {
             db.order_status_history.push({
               id: db.sequences.order_history++,
               order_id: ord.id,
-              from_status: ord.status,
+              from_status: prevStatus,
               to_status: "SELESAI",
               note: `Sertifikat ${record.certificate_number} diterbitkan.`,
               visible_in_portal: true,
               changed_by: user.id,
               changed_at: now,
             });
+            for (const doc of db.certificate_documents) {
+              if (
+                !doc.deleted_at &&
+                !doc.certificate_id &&
+                (doc.order_id === ord.id || doc.submission_id === ord.submission_id)
+              ) {
+                doc.certificate_id = record.id;
+              }
+            }
           }
         }
+
+        notifyPortalCompany(
+          db,
+          companyId,
+          "SERTIFIKAT",
+          `Sertifikat Baru Terbit: ${record.certificate_number}`,
+          `Sertifikat ${cType.name} (${record.certificate_number}) telah diterbitkan dan berlaku hingga ${record.valid_until}.`,
+          `/sertifikat/${record.id}`,
+          "certificates",
+          record.id
+        );
 
         planRemindersForCertificate(db, record.id);
         appendAudit(db, user, "INSERT", "certificates", record.id, null, record);

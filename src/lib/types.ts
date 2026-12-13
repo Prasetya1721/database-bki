@@ -28,6 +28,7 @@ export type ReminderPhase = "SEBELUM" | "SESUDAH";
 export type DocCategory =
   | "SERTIFIKAT"
   | "LAPORAN_PEMERIKSAAN"
+  | "PO"
   | "LAMPIRAN"
   | "DIUNGGAH_CUSTOMER"
   | "LAINNYA";
@@ -50,6 +51,13 @@ export type SubmissionStatus =
   | "PERLU_PERBAIKAN"
   | "DITERIMA"
   | "DITOLAK";
+
+export type PoStatus =
+  | "MENUNGGU_PO"
+  | "PO_DIKIRIM"
+  | "PO_TERVERIFIKASI"
+  | "PO_DITOLAK"
+  | "TANPA_PO";
 
 export type OrderStatus =
   | "DITERIMA"
@@ -301,6 +309,9 @@ export interface Submission {
   field_contact_name: string | null;
   field_contact_phone: string | null;
   form_data: Record<string, string>;
+  po_number?: string | null;
+  po_date?: string | null;
+  po_notes?: string | null;
   review_note: string | null;
   submitted_at: string | null;
   submitted_by_name: string | null;
@@ -318,6 +329,13 @@ export interface Order {
   company_id: string;
   certificate_type_id: string;
   status: OrderStatus;
+  po_status?: PoStatus;
+  po_number?: string | null;
+  po_date?: string | null;
+  po_amount?: string | null;
+  po_verified_at?: string | null;
+  po_verified_by?: string | null;
+  po_notes?: string | null;
   assigned_surveyor_id: string | null;
   account_officer_id: string | null;
   scheduled_at: string | null;

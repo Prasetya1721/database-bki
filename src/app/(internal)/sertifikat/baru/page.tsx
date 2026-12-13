@@ -43,6 +43,21 @@ function NewCertificateFormInner() {
     [data, renewFromId]
   );
 
+  const sourceOrder = useMemo(
+    () =>
+      orderId ? data?.orders.find((o) => o.id === orderId) ?? null : null,
+    [data, orderId]
+  );
+
+  const sourceSubmission = useMemo(
+    () =>
+      sourceOrder
+        ? data?.submissions.find((s) => s.id === sourceOrder.submission_id) ??
+          null
+        : null,
+    [data, sourceOrder]
+  );
+
   const today = todayWibStr();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +99,27 @@ function NewCertificateFormInner() {
         next_inspection_date: cType?.has_periodic_inspection
           ? addMonthsStr(today, cType.inspection_interval_months ?? 12)
           : "",
-        account_officer_id: sourceCert.account_officer_id ?? "",
+        account_officer_id:
+          sourceCert.account_officer_id ?? sourceOrder?.account_officer_id ?? "",
+      });
+    } else if (sourceOrder && !form.certificate_type_id) {
+      const cType = data.certificate_types.find(
+        (t) => t.id === sourceOrder.certificate_type_id
+      );
+      const months = cType?.default_validity_months ?? 12;
+      setPeriodYears(resolvePeriodYears(months));
+      setForm({
+        company_id: sourceOrder.company_id,
+        certificate_type_id: sourceOrder.certificate_type_id,
+        certificate_number: "",
+        object_description: sourceSubmission?.object_description ?? "",
+        location: sourceSubmission?.location ?? "",
+        issue_date: today,
+        valid_until: addMonthsStr(today, months),
+        next_inspection_date: cType?.has_periodic_inspection
+          ? addMonthsStr(today, cType.inspection_interval_months ?? 12)
+          : "",
+        account_officer_id: sourceOrder.account_officer_id ?? "",
       });
     } else if (!form.certificate_type_id && data.certificate_types[0]) {
       const firstType = data.certificate_types[0];
@@ -97,7 +132,7 @@ function NewCertificateFormInner() {
         valid_until: addMonthsStr(prev.issue_date, months),
       }));
     }
-  }, [data, sourceCert, today, form.certificate_type_id]);
+  }, [data, sourceCert, sourceOrder, sourceSubmission, today, form.certificate_type_id]);
 
   if (!data) return null;
   if (!hasPermission(data.currentUser.role, "certificate:write")) {
@@ -193,6 +228,24 @@ function NewCertificateFormInner() {
             : "Catat sertifikat jasa komersil baru. Status dan jadwal reminder akan dihitung otomatis."}
         </p>
       </div>
+
+      {sourceOrder && (
+        <div className="flex items-center gap-2.5 rounded-[var(--radius-lg)] border border-[#0F7B3F]/30 bg-[#E7F6EC] px-4 py-3 text-xs text-[#0F7B3F]">
+          <Save className="h-4 w-4 shrink-0" />
+          <span>
+            Menerbitkan sertifikat hasil untuk Order{" "}
+            <strong className="font-mono">{sourceOrder.number}</strong>
+            {sourceOrder.po_number ? (
+              <>
+                {" "}
+                · PO: <strong className="font-mono">{sourceOrder.po_number}</strong>
+              </>
+            ) : null}
+            . Setelah disimpan, Order otomatis berstatus <strong>SELESAI</strong>{" "}
+            dan disinkronkan ke Portal Customer.
+          </span>
+        </div>
+      )}
 
       {sourceCert && (
         <div className="flex items-center gap-2.5 rounded-[var(--radius-lg)] border border-[#0B4A9E]/30 bg-[#E3EEFB] px-4 py-3 text-xs text-[#0B4A9E]">

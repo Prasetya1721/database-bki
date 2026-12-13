@@ -155,6 +155,41 @@ export function notifyStaffAdmins(
   }
 }
 
+export function notifyPortalCompany(
+  db: CertTrackDatabase,
+  companyId: string,
+  type: NotifType,
+  title: string,
+  body: string,
+  link: string,
+  entity: string | null,
+  entityId: string | null
+) {
+  const now = new Date().toISOString();
+  const portalUsers = db.portal_users.filter(
+    (u) => u.company_id === companyId && u.status !== "nonaktif"
+  );
+  const targetUserIds =
+    portalUsers.length > 0 ? portalUsers.map((u) => u.id) : [companyId];
+
+  for (const uid of targetUserIds) {
+    db.notifications.unshift({
+      id: crypto.randomUUID(),
+      audience: "PORTAL",
+      company_id: companyId,
+      user_id: uid,
+      type,
+      title,
+      body,
+      link,
+      entity,
+      entity_id: entityId,
+      created_at: now,
+      read_at: null,
+    });
+  }
+}
+
 export function syncCertificateStatus(
   db: CertTrackDatabase,
   cert: Certificate

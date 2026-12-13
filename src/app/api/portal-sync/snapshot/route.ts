@@ -89,9 +89,15 @@ export async function GET(req: Request) {
       ? filterByCompanyAndSince(db.submissions)
       : [],
     orders: entities.has("orders") ? filterByCompanyAndSince(db.orders) : [],
-    order_status_history: entities.has("order_status_history")
-      ? db.order_status_history.filter((h) => h.visible_in_portal)
-      : [],
+    order_status_history: (() => {
+      if (!entities.has("order_status_history")) return [];
+      const visibleOrderIds = new Set(
+        filterByCompanyAndSince(db.orders).map((o) => o.id)
+      );
+      return db.order_status_history.filter(
+        (h) => h.visible_in_portal && (!scopeIds || visibleOrderIds.has(h.order_id))
+      );
+    })(),
     notifications: entities.has("notifications")
       ? filterByCompanyAndSince(
           db.notifications.filter((n) => n.audience === "PORTAL")

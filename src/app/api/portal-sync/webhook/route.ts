@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import path from "node:path";
 import { NextResponse } from "next/server";
 import {
+  UPLOAD_DIR,
   appendAudit,
   mutateDb,
   notifyStaffAdmins,
@@ -13,9 +16,46 @@ import {
   recordPortalSyncLog,
   verifyPortalAuth,
 } from "@/lib/server/portal-bridge";
-import { Submission, SubmissionType } from "@/lib/types";
+import {
+  CertificateDocument,
+  DocCategory,
+  Submission,
+  SubmissionType,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+
+const ALLOWED_PORTAL_MIMES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/jpg",
+  "image/png",
+]);
+const MAX_PORTAL_FILE_BYTES = 20 * 1024 * 1024;
+
+async function savePortalDocumentFile(params: {
+  companyId: string;
+  targetKey: string;
+  fileName: string;
+  mime: string;
+  contentBase64: string;
+}): Promise<{ relPath: string; sizeBytes: number; docId: string }> {
+  if (!ALLOWED_PORTAL_MIMES.has(params.mime)) {
+    throw new Error("Format dokumen harus PDF, JPG, atau PNG.");
+  }
+  const cleanB64 = params.contentBase64.replace(/^data:[^;]+;base64,/, "");
+  const bytes = Buffer.from(cleanB64, "base64");
+  if (bytes.length <= 0 || bytes.length > MAX_PORTAL_FILE_BYTES) {
+    throw new Error("Ukuran dokumen maksimal 20 MB.");
+  }
+  const docId = crypto.randomUUID();
+  const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, "_") || "dokumen.pdf";
+  const relPath = `${params.companyId}/${params.targetKey}/${docId}-${safeName}`;
+  const absPath = path.join(UPLOAD_DIR, relPath);
+  await fs.mkdir(path.dirname(absPath), { recursive: true });
+  await fs.writeFile(absPath, bytes);
+  return { relPath, sizeBytes: bytes.length, docId };
+}
 
 export async function OPTIONS(req: Request) {
   const db = await readDb();
@@ -100,7 +140,7 @@ export async function POST(req: Request) {
 
     try {
       const created = await mutateDb(
-        (curDb) => {
+        async (curDb) => {
           const company = curDb.companies.find(
             (c) => c.id === companyId && !c.deleted_at
           );
@@ -144,6 +184,11 @@ export async function POST(req: Request) {
               payload.form_data && typeof payload.form_data === "object"
                 ? (payload.form_data as Record<string, string>)
                 : {},
+            po_number: payload.po_number
+              ? String(payload.po_number).trim()
+              : null,
+            po_date: payload.po_date ? String(payload.po_date).trim() : null,
+            po_notes: payload.po_notes ? String(payload.po_notes).trim() : null,
             review_note: null,
             submitted_at: now,
             submitted_by_name: payload.submitted_by_name
@@ -157,6 +202,51 @@ export async function POST(req: Request) {
           };
 
           curDb.submissions.unshift(submission);
+
+          // Simpan lampiran dokumen opsional jika dikirim portal
+          const docPayload = payload.document as
+            | {
+                file_name?: string;
+                mime?: string;
+                content_base64?: string;
+                category?: DocCategory;
+              }
+            | undefined;
+          if (
+            docPayload?.file_name &&
+            docPayload?.mime &&
+            docPayload?.content_base64
+          ) {
+            const saved = await savePortalDocumentFile({
+              companyId,
+              targetKey: submission.id,
+              fileName: docPayload.file_name,
+              mime: docPayload.mime,
+              contentBase64: docPayload.content_base64,
+            });
+            const docRec: CertificateDocument = {
+              id: saved.docId,
+              company_id: companyId,
+              certificate_id: null,
+              submission_id: submission.id,
+              order_id: null,
+              category:
+                docPayload.category === "PO" ? "PO" : "DIUNGGAH_CUSTOMER",
+              file_path: saved.relPath,
+              file_name: docPayload.file_name,
+              mime: docPayload.mime,
+              size_bytes: saved.sizeBytes,
+              version_no: 1,
+              replaces_id: null,
+              visible_in_portal: true,
+              uploaded_by: null,
+              uploaded_side: "PORTAL",
+              created_at: now,
+              deleted_at: null,
+            };
+            curDb.certificate_documents.unshift(docRec);
+          }
+
           notifyStaffAdmins(
             curDb,
             "SUBMISSION",
@@ -201,7 +291,9 @@ export async function POST(req: Request) {
       );
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : "Gagal memproses submission portal.";
+        err instanceof Error
+          ? err.message
+          : "Gagal memproses submission portal.";
       recordPortalSyncLog({
         direction: "PORTAL_TO_DB",
         transport: "WEBHOOK",
@@ -212,6 +304,407 @@ export async function POST(req: Request) {
         latency_ms: Date.now() - started,
         message: msg,
       });
+      return NextResponse.json(
+        { error: msg },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+  }
+
+  if (eventType === "submission.updated") {
+    const payload = (body.data ?? body) as Record<string, unknown>;
+    const subId = String(payload.id ?? payload.submission_id ?? "").trim();
+    if (!subId) {
+      return NextResponse.json(
+        { error: "id submission wajib disertakan." },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    try {
+      const updated = await mutateDb(
+        (curDb) => {
+          const sub = curDb.submissions.find((s) => s.id === subId);
+          if (!sub) throw new Error("Submission tidak ditemukan.");
+          const before = { ...sub };
+          const now = new Date().toISOString();
+
+          if (payload.object_description !== undefined) {
+            sub.object_description = payload.object_description
+              ? String(payload.object_description).trim()
+              : null;
+          }
+          if (payload.location !== undefined) {
+            sub.location = payload.location
+              ? String(payload.location).trim()
+              : null;
+          }
+          if (payload.preferred_date !== undefined) {
+            sub.preferred_date = payload.preferred_date
+              ? String(payload.preferred_date).trim()
+              : null;
+          }
+          if (payload.field_contact_name !== undefined) {
+            sub.field_contact_name = payload.field_contact_name
+              ? String(payload.field_contact_name).trim()
+              : null;
+          }
+          if (payload.field_contact_phone !== undefined) {
+            sub.field_contact_phone = payload.field_contact_phone
+              ? String(payload.field_contact_phone).trim()
+              : null;
+          }
+          if (payload.po_number !== undefined) {
+            sub.po_number = payload.po_number
+              ? String(payload.po_number).trim()
+              : null;
+          }
+          if (payload.po_date !== undefined) {
+            sub.po_date = payload.po_date
+              ? String(payload.po_date).trim()
+              : null;
+          }
+          sub.status = "DIKIRIM";
+          sub.submitted_at = now;
+          sub.updated_at = now;
+          sub.version += 1;
+
+          notifyStaffAdmins(
+            curDb,
+            "SUBMISSION",
+            `Perbaikan Pengajuan: ${sub.number}`,
+            `Customer mengirimkan pembaruan pengajuan ${sub.number} untuk ditinjau ulang.`,
+            "/order",
+            "submissions",
+            sub.id
+          );
+          appendAudit(
+            curDb,
+            { id: null, full_name: "Web Portal Bridge" },
+            "UPDATE",
+            "submissions",
+            sub.id,
+            before,
+            sub
+          );
+          return sub;
+        },
+        {
+          entity: "submissions",
+          action: "UPDATE",
+          entityId: subId,
+          summary: "Perbaikan pengajuan masuk dari Web Portal",
+        }
+      );
+
+      recordPortalSyncLog({
+        direction: "PORTAL_TO_DB",
+        transport: "WEBHOOK",
+        entity: "submissions",
+        action: "UPDATE",
+        status: "OK",
+        http_status: 200,
+        latency_ms: Date.now() - started,
+        message: `Perbaikan pengajuan ${updated.number} diterima dari Web Portal`,
+      });
+
+      return NextResponse.json(
+        { ok: true, submission: updated },
+        { headers: corsHeaders }
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Gagal memperbarui pengajuan dari portal.";
+      return NextResponse.json(
+        { error: msg },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+  }
+
+  if (eventType === "po.submitted") {
+    const payload = (body.data ?? body) as Record<string, unknown>;
+    const orderId = String(payload.order_id ?? "").trim();
+    const orderNumber = String(payload.order_number ?? "").trim();
+    const submissionId = String(payload.submission_id ?? "").trim();
+    const poNumber = String(payload.po_number ?? "").trim();
+
+    if ((!orderId && !orderNumber && !submissionId) || !poNumber) {
+      return NextResponse.json(
+        {
+          error:
+            "order_id/order_number/submission_id dan po_number wajib disertakan.",
+        },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    try {
+      const updated = await mutateDb(
+        async (curDb) => {
+          const ord = curDb.orders.find(
+            (o) =>
+              (orderId && o.id === orderId) ||
+              (orderNumber && o.number === orderNumber) ||
+              (submissionId && o.submission_id === submissionId)
+          );
+          if (!ord) throw new Error("Order tidak ditemukan.");
+
+          const before = { ...ord };
+          const now = new Date().toISOString();
+
+          ord.po_number = poNumber;
+          ord.po_date = payload.po_date
+            ? String(payload.po_date).trim()
+            : now.slice(0, 10);
+          if (payload.po_amount !== undefined) {
+            ord.po_amount = payload.po_amount
+              ? String(payload.po_amount).trim()
+              : null;
+          }
+          if (payload.po_notes !== undefined) {
+            ord.po_notes = payload.po_notes
+              ? String(payload.po_notes).trim()
+              : null;
+          }
+          ord.po_status = "PO_DIKIRIM";
+          ord.updated_at = now;
+          ord.version += 1;
+
+          // Simpan dokumen PO jika dikirim dalam base64
+          const docPayload = payload.document as
+            | { file_name?: string; mime?: string; content_base64?: string }
+            | undefined;
+          let savedDoc: CertificateDocument | null = null;
+          if (
+            docPayload?.file_name &&
+            docPayload?.mime &&
+            docPayload?.content_base64
+          ) {
+            const saved = await savePortalDocumentFile({
+              companyId: ord.company_id,
+              targetKey: ord.id,
+              fileName: docPayload.file_name,
+              mime: docPayload.mime,
+              contentBase64: docPayload.content_base64,
+            });
+            savedDoc = {
+              id: saved.docId,
+              company_id: ord.company_id,
+              certificate_id: ord.resulting_certificate_id ?? null,
+              submission_id: ord.submission_id,
+              order_id: ord.id,
+              category: "PO",
+              file_path: saved.relPath,
+              file_name: docPayload.file_name,
+              mime: docPayload.mime,
+              size_bytes: saved.sizeBytes,
+              version_no: 1,
+              replaces_id: null,
+              visible_in_portal: true,
+              uploaded_by: null,
+              uploaded_side: "PORTAL",
+              created_at: now,
+              deleted_at: null,
+            };
+            curDb.certificate_documents.unshift(savedDoc);
+          }
+
+          curDb.order_status_history.push({
+            id: curDb.sequences.order_history++,
+            order_id: ord.id,
+            from_status: ord.status,
+            to_status: ord.status,
+            note: `PO No. ${poNumber} dikirim dari Portal Customer, menunggu verifikasi BKI.`,
+            visible_in_portal: true,
+            changed_by: null,
+            changed_at: now,
+          });
+
+          const co = curDb.companies.find((c) => c.id === ord.company_id);
+          notifyStaffAdmins(
+            curDb,
+            "ORDER",
+            `PO Masuk untuk ${ord.number}`,
+            `${co?.name || "Customer"} mengirimkan PO No. ${poNumber}. Silakan verifikasi di menu Order.`,
+            "/order",
+            "orders",
+            ord.id
+          );
+          appendAudit(
+            curDb,
+            { id: null, full_name: "Web Portal Bridge" },
+            "UPDATE",
+            "orders",
+            ord.id,
+            before,
+            ord
+          );
+          return { order: ord, document: savedDoc };
+        },
+        {
+          entity: "orders",
+          action: "UPDATE",
+          entityId: orderId || submissionId || undefined,
+          summary: `PO ${poNumber} masuk dari Portal Customer`,
+        }
+      );
+
+      recordPortalSyncLog({
+        direction: "PORTAL_TO_DB",
+        transport: "WEBHOOK",
+        entity: "orders",
+        action: "UPDATE",
+        status: "OK",
+        http_status: 200,
+        latency_ms: Date.now() - started,
+        message: `PO ${poNumber} untuk ${updated.order.number} diterima dari Web Portal`,
+      });
+
+      return NextResponse.json(
+        { ok: true, ...updated },
+        { headers: corsHeaders }
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Gagal memproses PO portal.";
+      recordPortalSyncLog({
+        direction: "PORTAL_TO_DB",
+        transport: "WEBHOOK",
+        entity: "orders",
+        action: "UPDATE",
+        status: "FAILED",
+        http_status: 400,
+        latency_ms: Date.now() - started,
+        message: msg,
+      });
+      return NextResponse.json(
+        { error: msg },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+  }
+
+  if (eventType === "document.uploaded") {
+    const payload = (body.data ?? body) as Record<string, unknown>;
+    const fileName = String(payload.file_name ?? "").trim();
+    const mime = String(payload.mime ?? "").trim();
+    const contentBase64 = String(payload.content_base64 ?? "").trim();
+    const orderId = payload.order_id ? String(payload.order_id).trim() : null;
+    const submissionId = payload.submission_id
+      ? String(payload.submission_id).trim()
+      : null;
+    const certificateId = payload.certificate_id
+      ? String(payload.certificate_id).trim()
+      : null;
+
+    if (!fileName || !mime || !contentBase64 || (!orderId && !submissionId && !certificateId)) {
+      return NextResponse.json(
+        {
+          error:
+            "file_name, mime, content_base64, dan minimal satu target (order_id/submission_id/certificate_id) wajib diisi.",
+        },
+        { status: 400, headers: corsHeaders }
+      );
+    }
+
+    try {
+      const doc = await mutateDb(
+        async (curDb) => {
+          const ord = orderId
+            ? curDb.orders.find((o) => o.id === orderId)
+            : null;
+          const sub = submissionId
+            ? curDb.submissions.find((s) => s.id === submissionId)
+            : null;
+          const cert = certificateId
+            ? curDb.certificates.find(
+                (c) => c.id === certificateId && !c.deleted_at
+              )
+            : null;
+          const companyId =
+            cert?.company_id || ord?.company_id || sub?.company_id;
+          if (!companyId) {
+            throw new Error("Entitas target dokumen tidak ditemukan.");
+          }
+
+          const category: DocCategory =
+            payload.category === "PO" ? "PO" : "DIUNGGAH_CUSTOMER";
+          const saved = await savePortalDocumentFile({
+            companyId,
+            targetKey: cert?.id || ord?.id || sub?.id || crypto.randomUUID(),
+            fileName,
+            mime,
+            contentBase64,
+          });
+          const now = new Date().toISOString();
+          const record: CertificateDocument = {
+            id: saved.docId,
+            company_id: companyId,
+            certificate_id: cert?.id ?? ord?.resulting_certificate_id ?? null,
+            submission_id: sub?.id ?? ord?.submission_id ?? null,
+            order_id: ord?.id ?? null,
+            category,
+            file_path: saved.relPath,
+            file_name: fileName,
+            mime,
+            size_bytes: saved.sizeBytes,
+            version_no: 1,
+            replaces_id: null,
+            visible_in_portal: true,
+            uploaded_by: null,
+            uploaded_side: "PORTAL",
+            created_at: now,
+            deleted_at: null,
+          };
+          curDb.certificate_documents.unshift(record);
+          notifyStaffAdmins(
+            curDb,
+            "DOKUMEN",
+            `Dokumen Baru dari Portal`,
+            `Customer mengunggah "${fileName}" (${category}).`,
+            ord || sub ? "/order" : `/sertifikat/${cert?.id}`,
+            "certificate_documents",
+            record.id
+          );
+          appendAudit(
+            curDb,
+            { id: null, full_name: "Web Portal Bridge" },
+            "INSERT",
+            "certificate_documents",
+            record.id,
+            null,
+            record
+          );
+          return record;
+        },
+        {
+          entity: "certificate_documents",
+          action: "INSERT",
+          entityId: certificateId || orderId || submissionId || undefined,
+        }
+      );
+
+      recordPortalSyncLog({
+        direction: "PORTAL_TO_DB",
+        transport: "WEBHOOK",
+        entity: "certificate_documents",
+        action: "INSERT",
+        status: "OK",
+        http_status: 201,
+        latency_ms: Date.now() - started,
+        message: `Dokumen "${fileName}" diterima dari Web Portal`,
+      });
+
+      return NextResponse.json(
+        { ok: true, document: doc },
+        { status: 201, headers: corsHeaders }
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Gagal menyimpan dokumen portal.";
       return NextResponse.json(
         { error: msg },
         { status: 400, headers: corsHeaders }

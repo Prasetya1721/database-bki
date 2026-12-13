@@ -13,6 +13,7 @@ import {
   CertStatus,
   FollowupStage,
   OrderStatus,
+  PoStatus,
   ReminderStatus,
   SubmissionStatus,
 } from "@/lib/types";
@@ -160,6 +161,26 @@ export function OrderStatusBadge({ status }: { status: OrderStatus }) {
     DIBATALKAN: { label: "Dibatalkan", cls: "bg-[#FDE8E7] text-[#B42318]" },
   };
   const cfg = map[status];
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${cfg.cls}`}>
+      {cfg.label}
+    </span>
+  );
+}
+
+export function PoStatusBadge({ status }: { status?: PoStatus }) {
+  const effective: PoStatus = status ?? "MENUNGGU_PO";
+  const map: Record<PoStatus, { label: string; cls: string }> = {
+    MENUNGGU_PO: { label: "Menunggu PO", cls: "bg-[#FFF4DB] text-[#9A5B00]" },
+    PO_DIKIRIM: { label: "PO Dikirim", cls: "bg-[#E3EEFB] text-[#0B4A9E]" },
+    PO_TERVERIFIKASI: {
+      label: "PO Terverifikasi",
+      cls: "bg-[#E7F6EC] text-[#0F7B3F]",
+    },
+    PO_DITOLAK: { label: "PO Ditolak", cls: "bg-[#FDE8E7] text-[#B42318]" },
+    TANPA_PO: { label: "Tanpa PO", cls: "bg-[#EEF0F3] text-[#475467]" },
+  };
+  const cfg = map[effective];
   return (
     <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${cfg.cls}`}>
       {cfg.label}

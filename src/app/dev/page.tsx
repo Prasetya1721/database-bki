@@ -1101,7 +1101,17 @@ export async function POST(req: Request) {
                   Snapshot: GET {origin}/api/portal-sync/snapshot
                 </p>
                 <p className="font-mono text-[var(--gray-700)] break-all">
+                  Dokumen: GET {origin}/api/portal-sync/documents/[id]
+                </p>
+                <p className="font-mono text-[var(--gray-700)] break-all">
                   Webhook Masuk: POST {origin}/api/portal-sync/webhook
+                </p>
+                <p className="text-[10px] text-[var(--gray-500)] pt-0.5">
+                  Event masuk: <code className="font-mono">submission.created</code>,{" "}
+                  <code className="font-mono">submission.updated</code>,{" "}
+                  <code className="font-mono">po.submitted</code>,{" "}
+                  <code className="font-mono">document.uploaded</code>,{" "}
+                  <code className="font-mono">sync.request</code>
                 </p>
               </div>
             </div>

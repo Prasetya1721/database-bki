@@ -12,6 +12,8 @@ import {
   Database,
   Eye,
   EyeOff,
+  GitBranch,
+  Globe,
   KeyRound,
   Lock,
   LogOut,
@@ -20,6 +22,8 @@ import {
   Save,
   Send,
   ShieldAlert,
+  ShieldCheck,
+  Smartphone,
   Terminal,
   Trash2,
   Users,
@@ -81,7 +85,21 @@ interface AvailableEntity {
   label: string;
 }
 
-type SnippetTab = "env" | "sse" | "webhook";
+interface UserTelemetryStats {
+  internalTotal: number;
+  internalActive: number;
+  internalMfaEnrolled: number;
+  portalTotal: number;
+  portalActive: number;
+  portalParents: number;
+  portalSubsidiaries: number;
+  portalMfaEnrolled: number;
+  pendingInvitations: number;
+  parentCompanies: number;
+  subsidiaryCompanies: number;
+}
+
+type SnippetTab = "env" | "sse" | "webhook" | "mfa";
 
 export default function DeveloperConsolePage() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -106,6 +124,7 @@ export default function DeveloperConsolePage() {
 
   const [config, setConfig] = useState<DevConfigView | null>(null);
   const [stats, setStats] = useState<BridgeStats | null>(null);
+  const [userStats, setUserStats] = useState<UserTelemetryStats | null>(null);
   const [logs, setLogs] = useState<PortalSyncLog[]>([]);
   const [entities, setEntities] = useState<AvailableEntity[]>([]);
   const [checkResults, setCheckResults] = useState<BridgeCheckResult[] | null>(
@@ -141,6 +160,10 @@ export default function DeveloperConsolePage() {
   useEffect(() => {
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("tab") === "users") {
+        setDevTab("users");
+      }
     }
   }, []);
 
@@ -173,6 +196,7 @@ export default function DeveloperConsolePage() {
       const json = await res.json();
       applyConfigToForm(json.config);
       setStats(json.stats);
+      setUserStats(json.userStats ?? null);
       setLogs(json.logs ?? []);
       setEntities(json.availableEntities ?? []);
       setUsingDefaultKey(Boolean(json.usingDefaultKey));
@@ -455,11 +479,29 @@ export async function POST(req: Request) {
   }
 
   const event = JSON.parse(rawBody);
-  // Teruskan event ke SSE/state portal atau revalidate cache Next.js
+  // entity bisa berupa certificates, orders, submissions, companies, portal_users
   return NextResponse.json({ ok: true, received: event.event_id });
 }`;
 
-    return { env: envSnippet, sse: sseSnippet, webhook: webhookSnippet };
+    const mfaSnippet = `// Verifikasi Google Authenticator & Scope Induk-Anak di Web Portal
+// 1) Ambil snapshot user portal (tanpa mfa_secret):
+//    GET \${BKI_DATABASE_API_URL}/api/portal-sync/snapshot?company_id=<ID>&include_subsidiaries=true
+//    portal_users menyertakan: parent_company_id, access_scope, controlled_by_parent,
+//    mfa_enabled, mfa_enrolled_at
+
+// 2) Jika portal_user.mfa_enabled && portal_user.mfa_enrolled_at,
+//    verifikasi kode 6 digit TOTP (atau backup code) ke CRM:
+const res = await fetch(\`\${process.env.BKI_DATABASE_API_URL}/api/portal-sync/verify-mfa\`, {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "x-bki-sync-secret": process.env.BKI_SYNC_SECRET!,
+  },
+  body: JSON.stringify({ portal_user_id: user.id, code: otpCode }),
+});
+const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp" | "backup_code" }`;
+
+    return { env: envSnippet, sse: sseSnippet, webhook: webhookSnippet, mfa: mfaSnippet };
   }, [origin, sharedSecret, mode, supabaseUrl, realtimeChannel]);
 
   if (!authChecked) {
@@ -711,17 +753,117 @@ export async function POST(req: Request) {
             }`}
           >
             <Users className="h-4 w-4" />
-            Manajemen User (Internal &amp; Portal)
+            Manajemen User (Internal, Portal &amp; MFA)
+            {userStats && (
+              <span className="rounded-full bg-[#E3EEFB] px-2 py-0.5 text-[11px] font-semibold text-[#0B4A9E] tabular-nums">
+                {userStats.internalTotal + userStats.portalTotal}
+              </span>
+            )}
           </button>
         </div>
 
         {devTab === "users" ? (
-          <UserManagementPanel
-            mode="all"
-            onNotify={(type, text) => setNotice({ type, text })}
-          />
+          <div className="space-y-5">
+            {userStats && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                  <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                    <span>User Internal BKI</span>
+                    <Users className="h-4 w-4 text-[#0B4A9E]" />
+                  </div>
+                  <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
+                    {userStats.internalActive} / {userStats.internalTotal} Aktif
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
+                    Google Auth aktif: {userStats.internalMfaEnrolled} akun
+                  </p>
+                </div>
+
+                <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                  <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                    <span>User Portal Customer</span>
+                    <Globe className="h-4 w-4 text-[#18A3C9]" />
+                  </div>
+                  <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
+                    {userStats.portalActive} / {userStats.portalTotal} Aktif
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
+                    {userStats.pendingInvitations} undangan menunggu
+                  </p>
+                </div>
+
+                <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                  <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                    <span>Hierarki Induk &amp; Anak</span>
+                    <GitBranch className="h-4 w-4 text-[#6B21A8]" />
+                  </div>
+                  <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
+                    {userStats.portalParents} Induk · {userStats.portalSubsidiaries} Anak
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
+                    {userStats.parentCompanies} PT induk · {userStats.subsidiaryCompanies} anak
+                  </p>
+                </div>
+
+                <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                  <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                    <span>Google Authenticator (TOTP)</span>
+                    <Smartphone className="h-4 w-4 text-[#0F7B3F]" />
+                  </div>
+                  <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
+                    {userStats.internalMfaEnrolled + userStats.portalMfaEnrolled} Terhubung
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
+                    {userStats.portalMfaEnrolled} Portal · {userStats.internalMfaEnrolled} Internal
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <UserManagementPanel
+              mode="all"
+              onNotify={(type, text) => setNotice({ type, text })}
+              onMutated={loadBridgeState}
+            />
+          </div>
         ) : (
           <>
+            {/* Ringkasan Cepat Akses User, Induk-Anak & MFA */}
+            {userStats && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[#0B4A9E]/20 bg-[#F4F8FD] px-4 py-3 text-xs">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--gray-800)]">
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#0B4A9E]">
+                    <ShieldCheck className="h-4 w-4" />
+                    Kontrol User &amp; Google Authenticator:
+                  </span>
+                  <span className="tabular-nums">
+                    Internal: <strong>{userStats.internalTotal}</strong> ({userStats.internalMfaEnrolled} MFA TOTP)
+                  </span>
+                  <span className="tabular-nums">
+                    Portal: <strong>{userStats.portalTotal}</strong> ({userStats.portalParents} induk, {userStats.portalSubsidiaries} anak terkontrol, {userStats.portalMfaEnrolled} MFA TOTP)
+                  </span>
+                  {!syncEntities.includes("portal_users") && (
+                    <button
+                      type="button"
+                      onClick={() => toggleEntity("portal_users")}
+                      className="rounded bg-[#FEF3C7] px-2 py-0.5 font-medium text-[#B45309] hover:underline cursor-pointer"
+                    >
+                      + Centang sinkronisasi portal_users
+                    </button>
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setDevTab("users")}
+                >
+                  <Users className="h-3.5 w-3.5" />
+                  Kelola User &amp; MFA →
+                </Button>
+              </div>
+            )}
+
             {/* Kartu Ringkasan Telemetri */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
@@ -782,7 +924,7 @@ export async function POST(req: Request) {
               <Database className="h-4 w-4 text-[#0B4A9E]" />
             </div>
             <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
-              {syncEntities.length} / {entities.length || 8} Tabel
+              {syncEntities.length} / {entities.length || 9} Tabel
             </p>
             <p className="mt-0.5 truncate text-[11px] text-[var(--gray-500)]">
               Diperbarui:{" "}
@@ -1139,17 +1281,19 @@ export async function POST(req: Request) {
                   Snapshot: GET {origin}/api/portal-sync/snapshot
                 </p>
                 <p className="font-mono text-[var(--gray-700)] break-all">
+                  Verifikasi MFA Portal: POST {origin}/api/portal-sync/verify-mfa
+                </p>
+                <p className="font-mono text-[var(--gray-700)] break-all">
                   Dokumen: GET {origin}/api/portal-sync/documents/[id]
                 </p>
                 <p className="font-mono text-[var(--gray-700)] break-all">
                   Webhook Masuk: POST {origin}/api/portal-sync/webhook
                 </p>
                 <p className="text-[10px] text-[var(--gray-500)] pt-0.5">
-                  Event masuk: <code className="font-mono">submission.created</code>,{" "}
-                  <code className="font-mono">submission.updated</code>,{" "}
-                  <code className="font-mono">po.submitted</code>,{" "}
-                  <code className="font-mono">document.uploaded</code>,{" "}
-                  <code className="font-mono">sync.request</code>
+                  Snapshot &amp; event mencakup <code className="font-mono">companies</code> (induk &amp; anak),{" "}
+                  <code className="font-mono">portal_users</code> (scope kontrol &amp; MFA status),{" "}
+                  <code className="font-mono">submissions</code>, <code className="font-mono">orders</code>, dan{" "}
+                  <code className="font-mono">certificates</code>.
                 </p>
               </div>
             </div>
@@ -1184,6 +1328,7 @@ export async function POST(req: Request) {
                     ["env", ".env.local"],
                     ["sse", "SSE Client"],
                     ["webhook", "Webhook Route"],
+                    ["mfa", "MFA & Induk-Anak"],
                   ] as const
                 ).map(([k, label]) => (
                   <button

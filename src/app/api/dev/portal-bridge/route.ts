@@ -35,12 +35,40 @@ export async function GET() {
 
   const db = await readDb();
   const cfg = ensureDevPortalConfig(db);
+  const activeCompanies = db.companies.filter((c) => !c.deleted_at);
+  const companyMap = new Map(activeCompanies.map((c) => [c.id, c]));
+
+  let portalParents = 0;
+  let portalSubsidiaries = 0;
+  for (const pu of db.portal_users) {
+    const co = companyMap.get(pu.company_id);
+    const parentId = pu.parent_company_id ?? co?.parent_company_id ?? null;
+    if (parentId) portalSubsidiaries += 1;
+    else portalParents += 1;
+  }
 
   return NextResponse.json({
     config: sanitizeDevConfigForClient(cfg),
     stats: {
       ...getRealtimeStats(),
       lastSync: getLastSyncTelemetry(),
+    },
+    userStats: {
+      internalTotal: db.staff_profiles.length,
+      internalActive: db.staff_profiles.filter((s) => s.status === "aktif").length,
+      internalMfaEnrolled: db.staff_profiles.filter(
+        (s) => Boolean(s.mfa_secret && s.mfa_enrolled_at)
+      ).length,
+      portalTotal: db.portal_users.length,
+      portalActive: db.portal_users.filter((u) => u.status === "aktif").length,
+      portalParents,
+      portalSubsidiaries,
+      portalMfaEnrolled: db.portal_users.filter(
+        (u) => Boolean(u.mfa_secret && u.mfa_enrolled_at)
+      ).length,
+      pendingInvitations: db.portal_invitations.filter((i) => !i.accepted_at).length,
+      parentCompanies: activeCompanies.filter((c) => !c.parent_company_id).length,
+      subsidiaryCompanies: activeCompanies.filter((c) => Boolean(c.parent_company_id)).length,
     },
     logs: getPortalSyncLogs(),
     usingDefaultKey: isUsingDefaultDevKey(),

@@ -153,7 +153,7 @@ export default function DeveloperConsolePage() {
   } | null>(null);
 
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("env");
-  const [devTab, setDevTab] = useState<"bridge" | "users">("bridge");
+  const [devTab, setDevTab] = useState<"bridge" | "internal" | "portal">("bridge");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [origin, setOrigin] = useState("http://localhost:3000");
 
@@ -161,8 +161,11 @@ export default function DeveloperConsolePage() {
     if (typeof window !== "undefined") {
       setOrigin(window.location.origin);
       const sp = new URLSearchParams(window.location.search);
-      if (sp.get("tab") === "users") {
-        setDevTab("users");
+      const t = sp.get("tab");
+      if (t === "portal" || t === "users") {
+        setDevTab("portal");
+      } else if (t === "internal") {
+        setDevTab("internal");
       }
     }
   }, []);
@@ -745,27 +748,44 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
           </button>
           <button
             type="button"
-            onClick={() => setDevTab("users")}
+            onClick={() => setDevTab("internal")}
             className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap cursor-pointer ${
-              devTab === "users"
+              devTab === "internal"
                 ? "border-[#0B4A9E] text-[#0B4A9E]"
                 : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"
             }`}
           >
             <Users className="h-4 w-4" />
-            Manajemen User (Internal, Portal &amp; MFA)
+            User Internal BKI
             {userStats && (
               <span className="rounded-full bg-[#E3EEFB] px-2 py-0.5 text-[11px] font-semibold text-[#0B4A9E] tabular-nums">
-                {userStats.internalTotal + userStats.portalTotal}
+                {userStats.internalTotal}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDevTab("portal")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap cursor-pointer ${
+              devTab === "portal"
+                ? "border-[#0B4A9E] text-[#0B4A9E]"
+                : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"
+            }`}
+          >
+            <Globe className="h-4 w-4" />
+            User Portal (Pusat &amp; Anak Perusahaan)
+            {userStats && (
+              <span className="rounded-full bg-[#E3EEFB] px-2 py-0.5 text-[11px] font-semibold text-[#0B4A9E] tabular-nums">
+                {userStats.portalTotal}
               </span>
             )}
           </button>
         </div>
 
-        {devTab === "users" ? (
+        {devTab === "internal" ? (
           <div className="space-y-5">
             {userStats && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
                   <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
                     <span>User Internal BKI</span>
@@ -774,11 +794,36 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
                   <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
                     {userStats.internalActive} / {userStats.internalTotal} Aktif
                   </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
-                    Google Auth aktif: {userStats.internalMfaEnrolled} akun
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)]">
+                    Kelola peran RBAC, reset password, dan status aktif akun staf BKI
                   </p>
                 </div>
 
+                <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                  <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                    <span>Google Authenticator Staf</span>
+                    <Smartphone className="h-4 w-4 text-[#0F7B3F]" />
+                  </div>
+                  <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
+                    {userStats.internalMfaEnrolled} Terhubung TOTP
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)]">
+                    Setup QR Code &amp; reset Google Authenticator tersedia per akun
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <UserManagementPanel
+              mode="internal"
+              onNotify={(type, text) => setNotice({ type, text })}
+              onMutated={loadBridgeState}
+            />
+          </div>
+        ) : devTab === "portal" ? (
+          <div className="space-y-5">
+            {userStats && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
                   <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
                     <span>User Portal Customer</span>
@@ -794,34 +839,47 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
 
                 <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
                   <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
-                    <span>Hierarki Induk &amp; Anak</span>
-                    <GitBranch className="h-4 w-4 text-[#6B21A8]" />
+                    <span>Akun Pusat (Induk)</span>
+                    <ShieldCheck className="h-4 w-4 text-[#6B21A8]" />
                   </div>
                   <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
-                    {userStats.portalParents} Induk · {userStats.portalSubsidiaries} Anak
+                    {userStats.portalParents} Akun Pusat
                   </p>
                   <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
-                    {userStats.parentCompanies} PT induk · {userStats.subsidiaryCompanies} anak
+                    Dari {userStats.parentCompanies} perusahaan induk/mandiri
                   </p>
                 </div>
 
                 <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
                   <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
-                    <span>Google Authenticator (TOTP)</span>
+                    <span>Akun Anak Perusahaan</span>
+                    <GitBranch className="h-4 w-4 text-[#0B4A9E]" />
+                  </div>
+                  <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
+                    {userStats.portalSubsidiaries} Akun Anak
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
+                    Dari {userStats.subsidiaryCompanies} anak perusahaan terkontrol
+                  </p>
+                </div>
+
+                <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                  <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                    <span>Google Authenticator Portal</span>
                     <Smartphone className="h-4 w-4 text-[#0F7B3F]" />
                   </div>
                   <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
-                    {userStats.internalMfaEnrolled + userStats.portalMfaEnrolled} Terhubung
+                    {userStats.portalMfaEnrolled} Terhubung TOTP
                   </p>
-                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
-                    {userStats.portalMfaEnrolled} Portal · {userStats.internalMfaEnrolled} Internal
+                  <p className="mt-0.5 text-[11px] text-[var(--gray-500)]">
+                    Setup QR Code &amp; reset MFA portal tersedia
                   </p>
                 </div>
               </div>
             )}
 
             <UserManagementPanel
-              mode="all"
+              mode="portal"
               onNotify={(type, text) => setNotice({ type, text })}
               onMutated={loadBridgeState}
             />
@@ -840,7 +898,7 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
                     Internal: <strong>{userStats.internalTotal}</strong> ({userStats.internalMfaEnrolled} MFA TOTP)
                   </span>
                   <span className="tabular-nums">
-                    Portal: <strong>{userStats.portalTotal}</strong> ({userStats.portalParents} induk, {userStats.portalSubsidiaries} anak terkontrol, {userStats.portalMfaEnrolled} MFA TOTP)
+                    Portal Pusat &amp; Anak: <strong>{userStats.portalTotal}</strong> ({userStats.portalParents} pusat/induk, {userStats.portalSubsidiaries} anak terkontrol, {userStats.portalMfaEnrolled} MFA TOTP)
                   </span>
                   {!syncEntities.includes("portal_users") && (
                     <button
@@ -852,15 +910,25 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
                     </button>
                   )}
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => setDevTab("users")}
-                >
-                  <Users className="h-3.5 w-3.5" />
-                  Kelola User &amp; MFA →
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setDevTab("internal")}
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    User Internal →
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => setDevTab("portal")}
+                  >
+                    <GitBranch className="h-3.5 w-3.5" />
+                    User Portal (Pusat &amp; Anak) →
+                  </Button>
+                </div>
               </div>
             )}
 

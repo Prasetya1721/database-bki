@@ -1,26 +1,84 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
+  CheckCircle2,
   FileClock,
   Globe,
   Palette,
   Settings2,
   Shield,
+  Smartphone,
   Users,
 } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
 import { Button } from "@/components/ui/Button";
+import { MfaModalTarget, MfaSetupModal } from "@/components/users/MfaSetupModal";
 import { UserManagementPanel } from "@/components/users/UserManagementPanel";
 import { formatDateTimeWib } from "@/lib/date-wib";
 import { ROLE_LABELS, hasPermission } from "@/lib/rbac";
 
-type SettingsTab = "users" | "portal_users" | "audit" | "system";
+type SettingsTab = "users" | "portal_users" | "mfa" | "audit" | "system";
 
 export default function PengaturanPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-6 text-sm text-[var(--gray-500)]">
+          Memuat pengaturan…
+        </div>
+      }
+    >
+      <PengaturanContent />
+    </Suspense>
+  );
+}
+
+function PengaturanContent() {
   const { data, refresh, notifyToast } = useAppData();
-  const [tab, setTab] = useState<SettingsTab>("users");
+  const searchParams = useSearchParams();
+  const tabParam = searchParams.get("tab");
+  const createPortalParam = searchParams.get("createPortal");
+  const parentIdParam = searchParams.get("parentId") || undefined;
+
+  const [tab, setTab] = useState<SettingsTab>(() => {
+    if (
+      tabParam === "portal_users" ||
+      tabParam === "mfa" ||
+      tabParam === "audit" ||
+      tabParam === "system" ||
+      tabParam === "users"
+    ) {
+      return tabParam;
+    }
+    return "users";
+  });
+
+  useEffect(() => {
+    if (
+      tabParam === "portal_users" ||
+      tabParam === "mfa" ||
+      tabParam === "audit" ||
+      tabParam === "system" ||
+      tabParam === "users"
+    ) {
+      setTab(tabParam);
+    }
+  }, [tabParam]);
+
+  const initialPortalCreateMode =
+    createPortalParam === "batch"
+      ? "batch"
+      : createPortalParam === "subsidiary"
+      ? "single_subsidiary"
+      : createPortalParam === "parent"
+      ? "single_parent"
+      : undefined;
   const [saving, setSaving] = useState(false);
+  const [selfMfaTarget, setSelfMfaTarget] = useState<MfaModalTarget | null>(
+    null
+  );
 
   const [sysForm, setSysForm] = useState({
     start: data?.app_settings.reminder_send_window.start ?? "07:00",
@@ -97,6 +155,19 @@ export default function PengaturanPage() {
             User Portal Customer ({data.portal_users.length})
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setTab("mfa")}
+          className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap cursor-pointer ${
+            tab === "mfa"
+              ? "border-[var(--primary)] text-[var(--primary)]"
+              : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"
+          }`}
+        >
+          <Smartphone className="h-4 w-4" />
+          Google Authenticator
+        </button>
 
         {canReadAudit && (
           <button
@@ -195,9 +266,79 @@ export default function PengaturanPage() {
       {tab === "portal_users" && canManageStaff && (
         <UserManagementPanel
           mode="portal"
+          initialPortalCreateMode={initialPortalCreateMode}
+          initialParentCompanyId={parentIdParam}
           onNotify={notifyToast}
           onMutated={refresh}
         />
+      )}
+
+      {/* Tab Keamanan Pribadi: Google Authenticator */}
+      {tab === "mfa" && (
+        <div className="max-w-xl rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-6 shadow-[var(--shadow-sm)] space-y-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#E3EEFB] text-[#0B4A9E]">
+              <Smartphone className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-semibold text-[var(--gray-900)]">
+                Keamanan Akun &amp; Google Authenticator (TOTP)
+              </h2>
+              <p className="mt-1 text-xs text-[var(--gray-600)]">
+                Hubungkan akun <strong>{data.currentUser.full_name}</strong> ({data.currentUser.email}) dengan aplikasi Google Authenticator / Authy / Microsoft Authenticator untuk kode 6 digit dinamis saat login.
+              </p>
+            </div>
+          </div>
+
+          {data.currentUser.role === "developer" ? (
+            <div className="rounded-[var(--radius-md)] border border-[#0B4A9E]/25 bg-[#F4F8FD] p-3.5 text-xs text-[#0B4A9E]">
+              Akun <strong>Developer</strong> menggunakan autentikasi terpisah via{" "}
+              <code className="font-mono">DEV_ACCESS_KEY</code> di konsol{" "}
+              <code className="font-mono">/dev</code>. Anda dapat mengatur Google Authenticator untuk seluruh user internal maupun portal di tab <strong>User Internal</strong> dan <strong>User Portal Customer</strong>.
+            </div>
+          ) : (
+            <>
+              <div
+                className={`rounded-[var(--radius-md)] border p-3.5 text-xs ${
+                  data.currentUser.mfa_enrolled_at
+                    ? "border-[#0F7B3F]/25 bg-[#E7F6EC] text-[#0F7B3F]"
+                    : "border-[var(--gray-200)] bg-[var(--gray-50)] text-[var(--gray-700)]"
+                }`}
+              >
+                {data.currentUser.mfa_enrolled_at ? (
+                  <p className="flex items-center gap-2 font-semibold">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Google Authenticator Aktif (Terhubung sejak{" "}
+                    {formatDateTimeWib(data.currentUser.mfa_enrolled_at)})
+                  </p>
+                ) : (
+                  <p>
+                    <strong>Belum terhubung ke Google Authenticator.</strong>{" "}
+                    Klik tombol di bawah untuk memindai QR Code dan mengaktifkan kode 6 digit TOTP asli.
+                  </p>
+                )}
+              </div>
+
+              <Button
+                onClick={() =>
+                  setSelfMfaTarget({
+                    targetType: "internal",
+                    targetId: data.currentUser.id,
+                    fullName: data.currentUser.full_name,
+                    email: data.currentUser.email,
+                    mfaEnabled: data.currentUser.mfa_enabled,
+                    mfaEnrolledAt: data.currentUser.mfa_enrolled_at,
+                  })
+                }
+              >
+                <Smartphone className="h-4 w-4" />
+                {data.currentUser.mfa_enrolled_at
+                  ? "Kelola / Reset Google Authenticator"
+                  : "Hubungkan Google Authenticator"}
+              </Button>
+            </>
+          )}
+        </div>
       )}
 
       {/* Tab Audit Log (Super Admin) */}
@@ -369,6 +510,12 @@ export default function PengaturanPage() {
         </div>
       )}
 
+      <MfaSetupModal
+        target={selfMfaTarget}
+        onClose={() => setSelfMfaTarget(null)}
+        onCompleted={refresh}
+        onNotify={notifyToast}
+      />
     </div>
   );
 }

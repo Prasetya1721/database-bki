@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readDb } from "@/lib/server/db";
+import { appendAudit, mutateDb, readDb } from "@/lib/server/db";
 import {
   DEV_STAFF_ID,
   clearDevSessionCookie,
@@ -16,6 +16,7 @@ import {
   requiresMfa,
   sanitizeStaff,
 } from "@/lib/server/session";
+import { consumeBackupCode, verifyTotpCode } from "@/lib/server/totp";
 
 export async function GET() {
   const user = await getSessionStaff();
@@ -57,9 +58,10 @@ export async function POST(req: Request) {
 
     if (action === "verify_mfa") {
       const { staffId, code } = body as { staffId?: string; code?: string };
-      if (!code || !/^\d{6}$/.test(code.trim())) {
+      const cleanCode = String(code ?? "").trim();
+      if (!cleanCode) {
         return NextResponse.json(
-          { error: "Masukkan 6 digit kode verifikasi MFA yang valid." },
+          { error: "Masukkan kode verifikasi MFA yang valid." },
           { status: 400 }
         );
       }
@@ -73,6 +75,49 @@ export async function POST(req: Request) {
           { status: 404 }
         );
       }
+
+      const hasTotpEnrolled = Boolean(staff.mfa_secret && staff.mfa_enrolled_at);
+      if (hasTotpEnrolled && staff.mfa_secret) {
+        const totpValid = verifyTotpCode(staff.mfa_secret, cleanCode, 1);
+        if (!totpValid) {
+          const backupCheck = consumeBackupCode(
+            staff.mfa_backup_hashes,
+            cleanCode
+          );
+          if (!backupCheck.matched) {
+            return NextResponse.json(
+              {
+                error:
+                  "Kode Google Authenticator atau kode cadangan tidak sesuai atau sudah kedaluwarsa.",
+              },
+              { status: 401 }
+            );
+          }
+          await mutateDb((draft) => {
+            const target = draft.staff_profiles.find((s) => s.id === staff.id);
+            if (target) {
+              target.mfa_backup_hashes = backupCheck.remaining;
+              target.updated_at = new Date().toISOString();
+              target.version += 1;
+              appendAudit(
+                draft,
+                { id: target.id, full_name: target.full_name },
+                "UPDATE",
+                "staff_profiles",
+                target.id,
+                null,
+                { note: "Login menggunakan kode cadangan MFA sekali pakai" }
+              );
+            }
+          });
+        }
+      } else if (!/^\d{6}$/.test(cleanCode)) {
+        return NextResponse.json(
+          { error: "Masukkan 6 digit kode verifikasi MFA yang valid." },
+          { status: 400 }
+        );
+      }
+
       await createSessionCookie(staff.id, true);
       return NextResponse.json({
         user: { ...sanitizeStaff(staff), mfaVerified: true },
@@ -123,9 +168,14 @@ export async function POST(req: Request) {
       );
     }
 
-    if (requiresMfa(staff.role) && staff.mfa_enabled) {
+    if (
+      (requiresMfa(staff.role) && staff.mfa_enabled) ||
+      Boolean(staff.mfa_enabled && staff.mfa_enrolled_at)
+    ) {
       return NextResponse.json({
         mfaRequired: true,
+        mfaMode:
+          staff.mfa_secret && staff.mfa_enrolled_at ? "totp" : "demo_6digit",
         staffId: staff.id,
         fullName: staff.full_name,
         role: staff.role,

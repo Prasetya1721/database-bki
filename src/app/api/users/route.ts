@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import { wouldCreateHierarchyCycle } from "@/lib/company-hierarchy";
 import { hasPermission } from "@/lib/rbac";
 import { appendAudit, mutateDb, readDb } from "@/lib/server/db";
 import { DEV_STAFF_ID } from "@/lib/server/dev-auth";
@@ -9,7 +10,17 @@ import {
   sanitizePortalUser,
   sanitizeStaff,
 } from "@/lib/server/session";
-import { PortalRole, PortalUser, StaffProfile, StaffRole, UserStatus } from "@/lib/types";
+import {
+  CertTrackDatabase,
+  Company,
+  PortalAccessScope,
+  PortalInvitation,
+  PortalRole,
+  PortalUser,
+  StaffProfile,
+  StaffRole,
+  UserStatus,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +58,238 @@ async function requireUserAdmin() {
   return { error: null, user };
 }
 
+function enrichPortalUserView(
+  pu: PortalUser,
+  companies: Company[]
+): Omit<PortalUser, "password_hash"> {
+  const safe = sanitizePortalUser(pu);
+  const co = companies.find((c) => !c.deleted_at && c.id === safe.company_id);
+  const derivedParentId = safe.parent_company_id ?? co?.parent_company_id ?? null;
+  const derivedScope: PortalAccessScope =
+    safe.access_scope ??
+    (derivedParentId ? "perusahaan_saja" : "induk_dan_anak");
+  const derivedControlled =
+    safe.controlled_by_parent !== undefined
+      ? safe.controlled_by_parent
+      : Boolean(derivedParentId);
+  return {
+    ...safe,
+    parent_company_id: derivedParentId,
+    access_scope: derivedScope,
+    controlled_by_parent: derivedControlled,
+  };
+}
+
+function createCompanyRecordInDb(
+  db: CertTrackDatabase,
+  actor: { id: string | null; full_name: string },
+  params: {
+    name: string;
+    parentCompanyId?: string | null;
+    picName?: string | null;
+    picEmail?: string | null;
+    picWhatsapp?: string | null;
+    nowIso: string;
+  }
+): Company {
+  const cleanName = params.name.trim();
+  if (!cleanName) {
+    throw new Error(
+      params.parentCompanyId
+        ? "Nama anak perusahaan wajib diisi."
+        : "Nama perusahaan induk wajib diisi."
+    );
+  }
+  const parent = params.parentCompanyId
+    ? db.companies.find(
+        (c) => !c.deleted_at && c.id === params.parentCompanyId
+      )
+    : null;
+  if (params.parentCompanyId && !parent) {
+    throw new Error("Perusahaan induk tidak ditemukan.");
+  }
+
+  const code = params.parentCompanyId
+    ? `CUST-SUB-${String(db.companies.length + 1).padStart(3, "0")}`
+    : `CUST-PTK-${String(db.companies.length + 1).padStart(3, "0")}`;
+  const created: Company = {
+    id: crypto.randomUUID(),
+    code,
+    name: cleanName,
+    parent_company_id: parent?.id ?? null,
+    npwp: null,
+    address: parent?.address ?? null,
+    city: parent?.city || "Pontianak",
+    province: parent?.province || "Kalimantan Barat",
+    industry: parent?.industry ?? null,
+    pic_name: params.picName?.trim() || null,
+    pic_title: parent ? "PIC Portal Anak Perusahaan" : "PIC Portal Perusahaan Induk",
+    pic_email: params.picEmail?.trim() || null,
+    pic_whatsapp: params.picWhatsapp?.trim() || null,
+    backup_pic_name: null,
+    backup_pic_email: null,
+    backup_pic_whatsapp: null,
+    extra_reminder_emails: [],
+    reminder_channels: ["EMAIL", "INAPP"],
+    account_officer_id: parent?.account_officer_id || null,
+    status: "aktif",
+    created_at: params.nowIso,
+    updated_at: params.nowIso,
+    created_by: actor.id,
+    updated_by: actor.id,
+    version: 1,
+    deleted_at: null,
+  };
+  db.companies.unshift(created);
+  appendAudit(db, actor, "INSERT", "companies", created.id, null, created);
+  return created;
+}
+
+function createPortalUserInDb(
+  db: CertTrackDatabase,
+  actor: { id: string | null; full_name: string },
+  params: {
+    companyId: string;
+    parentCompanyId?: string | null;
+    linkCompanyToParent?: boolean;
+    accessScope?: PortalAccessScope;
+    controlledByParent?: boolean;
+    fullName: string;
+    email: string;
+    phone?: string | null;
+    role: PortalRole;
+    status: UserStatus;
+    password?: string;
+    sendInvitation?: boolean;
+    now: Date;
+  }
+): {
+  portalUser: Omit<PortalUser, "password_hash">;
+  invitation: PortalInvitation | null;
+} {
+  const company = db.companies.find(
+    (c) => c.id === params.companyId && !c.deleted_at
+  );
+  if (!company) throw new Error("Perusahaan customer tidak ditemukan.");
+
+  const email = params.email.trim().toLowerCase();
+  const fullName = params.fullName.trim();
+  if (!fullName || !email || !email.includes("@")) {
+    throw new Error("Nama lengkap dan email perusahaan yang valid wajib diisi.");
+  }
+  if (params.password && params.password.length < 6) {
+    throw new Error(`Kata sandi untuk ${email} minimal 6 karakter.`);
+  }
+  if (db.portal_users.some((pu) => pu.email.toLowerCase() === email)) {
+    throw new Error(`Email user portal (${email}) sudah terdaftar.`);
+  }
+
+  const nowIso = params.now.toISOString();
+  const requestedParentId = params.parentCompanyId
+    ? params.parentCompanyId.trim()
+    : null;
+
+  if (requestedParentId) {
+    const parentExists = db.companies.some(
+      (c) => !c.deleted_at && c.id === requestedParentId
+    );
+    if (!parentExists) {
+      throw new Error("Perusahaan induk pengendali tidak ditemukan.");
+    }
+    if (wouldCreateHierarchyCycle(db.companies, company.id, requestedParentId)) {
+      throw new Error(
+        `Relasi induk-anak untuk ${company.name} membentuk siklus tidak valid.`
+      );
+    }
+    if (
+      params.linkCompanyToParent &&
+      company.id !== requestedParentId &&
+      company.parent_company_id !== requestedParentId
+    ) {
+      const beforeCo = { ...company };
+      company.parent_company_id = requestedParentId;
+      company.updated_at = nowIso;
+      company.updated_by = actor.id;
+      company.version += 1;
+      appendAudit(db, actor, "UPDATE", "companies", company.id, beforeCo, company);
+    }
+  }
+
+  const effectiveParentId =
+    company.parent_company_id ||
+    (requestedParentId && requestedParentId !== company.id
+      ? requestedParentId
+      : null);
+
+  const effectiveScope: PortalAccessScope = effectiveParentId
+    ? "perusahaan_saja"
+    : params.accessScope === "perusahaan_saja"
+    ? "perusahaan_saja"
+    : "induk_dan_anak";
+  const effectiveControlled = effectiveParentId
+    ? params.controlledByParent !== false
+    : false;
+
+  const created: PortalUser = {
+    id: crypto.randomUUID(),
+    company_id: company.id,
+    parent_company_id: effectiveParentId,
+    access_scope: effectiveScope,
+    controlled_by_parent: effectiveControlled,
+    full_name: fullName,
+    email,
+    phone: params.phone?.trim() || null,
+    role: params.role,
+    status: params.status,
+    ...(params.password ? { password_hash: hashPassword(params.password) } : {}),
+    last_login_at: null,
+    created_at: nowIso,
+    updated_at: nowIso,
+    version: 1,
+  };
+  db.portal_users.push(created);
+  appendAudit(
+    db,
+    actor,
+    "INSERT",
+    "portal_users",
+    created.id,
+    null,
+    sanitizePortalUser(created)
+  );
+
+  let invitation: PortalInvitation | null = null;
+  if (params.status === "diundang" || params.sendInvitation) {
+    const token = crypto.randomBytes(16).toString("hex");
+    invitation = {
+      id: crypto.randomUUID(),
+      company_id: company.id,
+      email,
+      role: params.role,
+      token_preview: `INV-${token.slice(0, 10).toUpperCase()}`,
+      expires_at: new Date(params.now.getTime() + 7 * 86400000).toISOString(),
+      accepted_at: null,
+      invited_by: actor.id,
+      created_at: nowIso,
+    };
+    db.portal_invitations.unshift(invitation);
+    appendAudit(
+      db,
+      actor,
+      "INSERT",
+      "portal_invitations",
+      invitation.id,
+      null,
+      invitation
+    );
+  }
+
+  return {
+    portalUser: enrichPortalUserView(created, db.companies),
+    invitation,
+  };
+}
+
 export async function GET() {
   const { error, user } = await requireUserAdmin();
   if (error || !user) return error!;
@@ -55,7 +298,9 @@ export async function GET() {
   return NextResponse.json({
     currentUser: user,
     staff_profiles: db.staff_profiles.map(sanitizeStaff),
-    portal_users: db.portal_users.map(sanitizePortalUser),
+    portal_users: db.portal_users.map((u) =>
+      enrichPortalUserView(u, db.companies)
+    ),
     portal_invitations: db.portal_invitations,
     companies: db.companies
       .filter((c) => !c.deleted_at)
@@ -64,6 +309,9 @@ export async function GET() {
         name: c.name,
         code: c.code,
         parent_company_id: c.parent_company_id ?? null,
+        pic_name: c.pic_name ?? null,
+        pic_email: c.pic_email ?? null,
+        pic_whatsapp: c.pic_whatsapp ?? null,
         status: c.status,
       })),
   });
@@ -146,7 +394,17 @@ export async function POST(req: Request) {
     }
 
     if (userType === "portal") {
-      const companyId = String(body.company_id ?? "").trim();
+      const companyIdRaw = String(body.company_id ?? "").trim();
+      const newParentName = body.new_parent_name
+        ? String(body.new_parent_name).trim()
+        : "";
+      const newSubsidiaryName = body.new_subsidiary_name
+        ? String(body.new_subsidiary_name).trim()
+        : "";
+      const parentCompanyId = body.parent_company_id
+        ? String(body.parent_company_id).trim()
+        : null;
+      const linkCompanyToParent = Boolean(body.link_company_to_parent);
       const fullName = String(body.full_name ?? "").trim();
       const email = String(body.email ?? "").trim().toLowerCase();
       const password = String(body.password ?? "").trim();
@@ -161,83 +419,81 @@ export async function POST(req: Request) {
           ? "diundang"
           : "aktif";
 
-      if (!companyId || !fullName || !email || !email.includes("@")) {
+      if (
+        (!companyIdRaw && !newSubsidiaryName && !newParentName) ||
+        !fullName ||
+        !email ||
+        !email.includes("@")
+      ) {
         return NextResponse.json(
-          { error: "Perusahaan, nama lengkap, dan email portal yang valid wajib diisi." },
-          { status: 400 }
-        );
-      }
-      if (password && password.length < 6) {
-        return NextResponse.json(
-          { error: "Kata sandi portal minimal 6 karakter." },
+          {
+            error:
+              "Perusahaan, nama lengkap, dan email perusahaan yang valid wajib diisi.",
+          },
           { status: 400 }
         );
       }
 
       const result = await mutateDb(
         (db) => {
-          const company = db.companies.find(
-            (c) => c.id === companyId && !c.deleted_at
-          );
-          if (!company) throw new Error("Perusahaan customer tidak ditemukan.");
-          if (db.portal_users.some((pu) => pu.email.toLowerCase() === email)) {
-            throw new Error("Email user portal sudah terdaftar.");
-          }
-
           const now = new Date();
           const nowIso = now.toISOString();
-          const created: PortalUser = {
-            id: crypto.randomUUID(),
-            company_id: companyId,
-            full_name: fullName,
-            email,
-            phone: body.phone ? String(body.phone).trim() : null,
-            role,
-            status,
-            ...(password ? { password_hash: hashPassword(password) } : {}),
-            last_login_at: null,
-            created_at: nowIso,
-            updated_at: nowIso,
-            version: 1,
-          };
-          db.portal_users.push(created);
-          appendAudit(
-            db,
-            user,
-            "INSERT",
-            "portal_users",
-            created.id,
-            null,
-            sanitizePortalUser(created)
-          );
+          let targetCompanyId = companyIdRaw;
+          let resolvedParentId = parentCompanyId;
+          let createdCompany: Company | null = null;
 
-          let invitation = null;
-          if (status === "diundang" || sendInvitation) {
-            const token = crypto.randomBytes(16).toString("hex");
-            invitation = {
-              id: crypto.randomUUID(),
-              company_id: companyId,
-              email,
-              role,
-              token_preview: `INV-${token.slice(0, 10).toUpperCase()}`,
-              expires_at: new Date(now.getTime() + 7 * 86400000).toISOString(),
-              accepted_at: null,
-              invited_by: user.id,
-              created_at: nowIso,
-            };
-            db.portal_invitations.unshift(invitation);
-            appendAudit(
-              db,
-              user,
-              "INSERT",
-              "portal_invitations",
-              invitation.id,
-              null,
-              invitation
-            );
+          if (companyIdRaw === "__NEW_PARENT__" || newParentName) {
+            createdCompany = createCompanyRecordInDb(db, user, {
+              name: newParentName,
+              parentCompanyId: null,
+              picName: fullName,
+              picEmail: email,
+              picWhatsapp: body.phone ? String(body.phone) : null,
+              nowIso,
+            });
+            targetCompanyId = createdCompany.id;
+            resolvedParentId = null;
+          } else if (companyIdRaw === "__NEW_SUBSIDIARY__" || newSubsidiaryName) {
+            if (!resolvedParentId) {
+              throw new Error(
+                "Pilih Perusahaan Induk terlebih dahulu sebelum membuat anak perusahaan."
+              );
+            }
+            createdCompany = createCompanyRecordInDb(db, user, {
+              name: newSubsidiaryName,
+              parentCompanyId: resolvedParentId,
+              picName: fullName,
+              picEmail: email,
+              picWhatsapp: body.phone ? String(body.phone) : null,
+              nowIso,
+            });
+            targetCompanyId = createdCompany.id;
           }
 
-          return { portalUser: sanitizePortalUser(created), invitation };
+          const created = createPortalUserInDb(
+            db,
+            user,
+            {
+              companyId: targetCompanyId,
+              parentCompanyId: resolvedParentId,
+              linkCompanyToParent,
+              accessScope: body.access_scope as PortalAccessScope | undefined,
+              controlledByParent:
+                body.controlled_by_parent !== undefined
+                  ? Boolean(body.controlled_by_parent)
+                  : undefined,
+              fullName,
+              email,
+              phone: body.phone ? String(body.phone) : null,
+              role,
+              status,
+              password,
+              sendInvitation,
+              now,
+            }
+          );
+
+          return { ...created, createdCompany };
         },
         {
           entity: "portal_users",
@@ -247,6 +503,162 @@ export async function POST(req: Request) {
       );
 
       return NextResponse.json(result, { status: 201 });
+    }
+
+    if (userType === "portal_batch") {
+      const parentCompanyIdRaw = String(body.parent_company_id ?? "").trim();
+      const newParentName = body.new_parent_name
+        ? String(body.new_parent_name).trim()
+        : "";
+      const items = Array.isArray(body.items) ? body.items : [];
+      const sendInvitation = Boolean(body.send_invitation);
+
+      if (!parentCompanyIdRaw && !newParentName) {
+        return NextResponse.json(
+          { error: "Perusahaan Induk wajib dipilih atau dibuat baru." },
+          { status: 400 }
+        );
+      }
+      if (parentCompanyIdRaw === "__NEW_PARENT__" && !newParentName) {
+        return NextResponse.json(
+          { error: "Nama Perusahaan Induk Baru wajib diisi." },
+          { status: 400 }
+        );
+      }
+      if (items.length === 0) {
+        return NextResponse.json(
+          { error: "Pilih minimal 1 akun perusahaan atau anak perusahaan." },
+          { status: 400 }
+        );
+      }
+
+      const seenEmails = new Set<string>();
+      for (const item of items) {
+        const em = String(item.email ?? "").trim().toLowerCase();
+        const nm = String(item.full_name ?? "").trim();
+        if (!nm || !em || !em.includes("@")) {
+          return NextResponse.json(
+            {
+              error:
+                "Setiap baris akun yang dipilih wajib memiliki nama lengkap dan email perusahaan yang valid.",
+            },
+            { status: 400 }
+          );
+        }
+        if (seenEmails.has(em)) {
+          return NextResponse.json(
+            { error: `Email duplikat di dalam daftar: ${em}` },
+            { status: 400 }
+          );
+        }
+        seenEmails.add(em);
+      }
+
+      const batchResult = await mutateDb(
+        (db) => {
+          const now = new Date();
+          const nowIso = now.toISOString();
+          const createdCompanies: Company[] = [];
+          let resolvedParentId = parentCompanyIdRaw;
+
+          if (parentCompanyIdRaw === "__NEW_PARENT__" || newParentName) {
+            const parentItem = items.find(
+              (i: Record<string, unknown>) =>
+                String(i.company_id ?? "") === "__NEW_PARENT__"
+            );
+            const createdParent = createCompanyRecordInDb(db, user, {
+              name: newParentName,
+              parentCompanyId: null,
+              picName: parentItem ? String(parentItem.full_name ?? "") : null,
+              picEmail: parentItem ? String(parentItem.email ?? "") : null,
+              picWhatsapp:
+                parentItem && parentItem.phone
+                  ? String(parentItem.phone)
+                  : null,
+              nowIso,
+            });
+            resolvedParentId = createdParent.id;
+            createdCompanies.push(createdParent);
+          } else {
+            const parentExists = db.companies.some(
+              (c) => !c.deleted_at && c.id === resolvedParentId
+            );
+            if (!parentExists) {
+              throw new Error("Perusahaan Induk tidak ditemukan.");
+            }
+          }
+
+          const createdUsers: Omit<PortalUser, "password_hash">[] = [];
+          const createdInvitations: PortalInvitation[] = [];
+
+          for (const rawItem of items) {
+            let targetCompanyId = String(rawItem.company_id ?? "").trim();
+            const newSubName = rawItem.new_subsidiary_name
+              ? String(rawItem.new_subsidiary_name).trim()
+              : "";
+
+            if (targetCompanyId === "__NEW_PARENT__") {
+              targetCompanyId = resolvedParentId;
+            } else if (!targetCompanyId || targetCompanyId === "__NEW_SUBSIDIARY__") {
+              const createdCo = createCompanyRecordInDb(db, user, {
+                name: newSubName,
+                parentCompanyId: resolvedParentId,
+                picName: String(rawItem.full_name ?? ""),
+                picEmail: String(rawItem.email ?? ""),
+                picWhatsapp: rawItem.phone ? String(rawItem.phone) : null,
+                nowIso,
+              });
+              targetCompanyId = createdCo.id;
+              createdCompanies.push(createdCo);
+            }
+
+            const role: PortalRole = ALLOWED_PORTAL_ROLES.has(
+              rawItem.role as PortalRole
+            )
+              ? (rawItem.role as PortalRole)
+              : "company_staff";
+            const status: UserStatus =
+              rawItem.status === "nonaktif"
+                ? "nonaktif"
+                : rawItem.status === "diundang" || sendInvitation
+                ? "diundang"
+                : "aktif";
+
+            const isParent = targetCompanyId === resolvedParentId;
+            const res = createPortalUserInDb(db, user, {
+              companyId: targetCompanyId,
+              parentCompanyId: isParent ? null : resolvedParentId,
+              linkCompanyToParent: !isParent,
+              accessScope: isParent ? "induk_dan_anak" : "perusahaan_saja",
+              controlledByParent: !isParent,
+              fullName: String(rawItem.full_name ?? ""),
+              email: String(rawItem.email ?? ""),
+              phone: rawItem.phone ? String(rawItem.phone) : null,
+              role,
+              status,
+              password: rawItem.password ? String(rawItem.password).trim() : "",
+              sendInvitation,
+              now,
+            });
+            createdUsers.push(res.portalUser);
+            if (res.invitation) createdInvitations.push(res.invitation);
+          }
+
+          return {
+            createdCount: createdUsers.length,
+            portalUsers: createdUsers,
+            invitations: createdInvitations,
+            createdCompanies,
+          };
+        },
+        {
+          entity: "portal_users",
+          action: "INSERT",
+          summary: `Tambah massal ${items.length} user portal grup perusahaan`,
+        }
+      );
+
+      return NextResponse.json(batchResult, { status: 201 });
     }
 
     return NextResponse.json({ error: "userType tidak valid." }, { status: 400 });
@@ -440,9 +852,85 @@ export async function PATCH(req: Request) {
               : existing.status;
 
           const now = new Date().toISOString();
+          const targetCompany = db.companies.find(
+            (c) => c.id === nextCompanyId && !c.deleted_at
+          );
+          if (!targetCompany) {
+            throw new Error("Perusahaan customer tidak ditemukan.");
+          }
+
+          const requestedParentId =
+            body.parent_company_id !== undefined
+              ? body.parent_company_id
+                ? String(body.parent_company_id).trim()
+                : null
+              : existing.parent_company_id ?? targetCompany.parent_company_id ?? null;
+
+          if (requestedParentId && requestedParentId !== targetCompany.id) {
+            const parentExists = db.companies.some(
+              (c) => !c.deleted_at && c.id === requestedParentId
+            );
+            if (!parentExists) {
+              throw new Error("Perusahaan induk pengendali tidak ditemukan.");
+            }
+            if (
+              wouldCreateHierarchyCycle(
+                db.companies,
+                targetCompany.id,
+                requestedParentId
+              )
+            ) {
+              throw new Error(
+                "Relasi induk-anak tidak valid karena membentuk siklus."
+              );
+            }
+            if (
+              body.link_company_to_parent &&
+              targetCompany.parent_company_id !== requestedParentId
+            ) {
+              const beforeCo = { ...targetCompany };
+              targetCompany.parent_company_id = requestedParentId;
+              targetCompany.updated_at = now;
+              targetCompany.updated_by = user.id;
+              targetCompany.version += 1;
+              appendAudit(
+                db,
+                user,
+                "UPDATE",
+                "companies",
+                targetCompany.id,
+                beforeCo,
+                targetCompany
+              );
+            }
+          }
+
+          const effectiveParentId =
+            targetCompany.parent_company_id ||
+            (requestedParentId && requestedParentId !== targetCompany.id
+              ? requestedParentId
+              : null);
+
+          const nextScope: PortalAccessScope = effectiveParentId
+            ? "perusahaan_saja"
+            : body.access_scope === "perusahaan_saja"
+            ? "perusahaan_saja"
+            : body.access_scope === "induk_dan_anak"
+            ? "induk_dan_anak"
+            : existing.access_scope ?? "induk_dan_anak";
+
+          const nextControlled = effectiveParentId
+            ? body.controlled_by_parent !== undefined
+              ? Boolean(body.controlled_by_parent)
+              : existing.controlled_by_parent ?? true
+            : false;
+
           const next: PortalUser = {
             ...existing,
             company_id: nextCompanyId,
+            parent_company_id: effectiveParentId,
+            access_scope: nextScope,
+            controlled_by_parent: nextControlled,
             full_name: body.full_name
               ? String(body.full_name).trim()
               : existing.full_name,
@@ -482,7 +970,7 @@ export async function PATCH(req: Request) {
             before,
             sanitizePortalUser(next)
           );
-          return sanitizePortalUser(next);
+          return enrichPortalUserView(next, db.companies);
         },
         {
           entity: "portal_users",

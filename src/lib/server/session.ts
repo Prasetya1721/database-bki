@@ -98,8 +98,15 @@ export async function getSessionStaff(): Promise<
     (s) => s.id === payload.userId && s.status === "aktif"
   );
   if (!staff) return null;
-  const { password_hash: _ph, ...safe } = staff;
+  const {
+    password_hash: _ph,
+    mfa_secret: _ms,
+    mfa_backup_hashes: _mb,
+    ...safe
+  } = staff;
   void _ph;
+  void _ms;
+  void _mb;
   return { ...safe, mfaVerified: payload.mfaVerified };
 }
 
@@ -115,17 +122,31 @@ export async function getSessionStaffOrDev(): Promise<
 
 export function sanitizeStaff(
   staff: StaffProfile
-): Omit<StaffProfile, "password_hash"> {
-  const { password_hash: _ph, ...safe } = staff;
+): Omit<StaffProfile, "password_hash" | "mfa_secret" | "mfa_backup_hashes"> {
+  const {
+    password_hash: _ph,
+    mfa_secret: _ms,
+    mfa_backup_hashes: _mb,
+    ...safe
+  } = staff;
   void _ph;
+  void _ms;
+  void _mb;
   return safe;
 }
 
 export function sanitizePortalUser(
   portalUser: PortalUser
-): Omit<PortalUser, "password_hash"> {
-  const { password_hash: _ph, ...safe } = portalUser;
+): Omit<PortalUser, "password_hash" | "mfa_secret" | "mfa_backup_hashes"> {
+  const {
+    password_hash: _ph,
+    mfa_secret: _ms,
+    mfa_backup_hashes: _mb,
+    ...safe
+  } = portalUser;
   void _ph;
+  void _ms;
+  void _mb;
   return safe;
 }
 

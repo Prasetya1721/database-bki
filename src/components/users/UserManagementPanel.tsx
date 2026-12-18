@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  GitBranch,
   Globe,
   KeyRound,
   Mail,
@@ -13,6 +14,8 @@ import {
   RefreshCw,
   Search,
   Shield,
+  ShieldCheck,
+  Smartphone,
   Trash2,
   UserCheck,
   UserX,
@@ -20,9 +23,11 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { MfaModalTarget, MfaSetupModal } from "@/components/users/MfaSetupModal";
 import { formatDateId, formatDateTimeWib } from "@/lib/date-wib";
 import { PORTAL_ROLE_LABELS, ROLE_LABELS } from "@/lib/rbac";
 import {
+  PortalAccessScope,
   PortalInvitation,
   PortalRole,
   PortalUser,
@@ -36,7 +41,26 @@ interface CompanySummary {
   name: string;
   code: string | null;
   parent_company_id: string | null;
+  pic_name: string | null;
+  pic_email: string | null;
+  pic_whatsapp: string | null;
   status: "aktif" | "nonaktif";
+}
+
+type PortalCreateMode = "single_parent" | "single_subsidiary" | "batch";
+
+interface PortalBatchRow {
+  key: string;
+  selected: boolean;
+  isParent: boolean;
+  company_id: string;
+  company_label: string;
+  new_subsidiary_name: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  role: PortalRole;
+  password: string;
 }
 
 interface UsersApiPayload {
@@ -50,6 +74,10 @@ interface UsersApiPayload {
 export interface UserManagementPanelProps {
   /** Tampilkan tab khusus atau kedua-duanya ("all") */
   mode?: "all" | "internal" | "portal";
+  /** Otomatis buka modal tambah user portal saat navigasi dari halaman Perusahaan */
+  initialPortalCreateMode?: PortalCreateMode;
+  /** ID Perusahaan Induk preset untuk modal portal */
+  initialParentCompanyId?: string;
   /** Callback notifikasi toast / banner */
   onNotify?: (type: "success" | "error" | "info", message: string) => void;
   /** Dipanggil setelah mutasi sukses agar state AppProvider ikut tersinkron */
@@ -92,6 +120,8 @@ function StatusPill({ status }: { status: UserStatus }) {
 
 export function UserManagementPanel({
   mode = "all",
+  initialPortalCreateMode,
+  initialParentCompanyId,
   onNotify,
   onMutated,
 }: UserManagementPanelProps) {
@@ -115,6 +145,9 @@ export function UserManagementPanel({
   // Filter User Portal
   const [portalSearch, setPortalSearch] = useState("");
   const [portalCompanyFilter, setPortalCompanyFilter] = useState<string>("all");
+  const [portalScopeFilter, setPortalScopeFilter] = useState<
+    "all" | "parent" | "subsidiary"
+  >("all");
   const [portalRoleFilter, setPortalRoleFilter] = useState<"all" | PortalRole>(
     "all"
   );
@@ -137,9 +170,17 @@ export function UserManagementPanel({
 
   // Modal Tambah/Edit User Portal
   const [portalModalOpen, setPortalModalOpen] = useState(false);
+  const [portalCreateMode, setPortalCreateMode] =
+    useState<PortalCreateMode>("single_parent");
   const [portalForm, setPortalForm] = useState({
     id: "",
     company_id: "",
+    parent_company_id: "",
+    new_parent_name: "",
+    new_subsidiary_name: "",
+    link_company_to_parent: true,
+    access_scope: "induk_dan_anak" as PortalAccessScope,
+    controlled_by_parent: true,
     full_name: "",
     email: "",
     phone: "",
@@ -148,6 +189,14 @@ export function UserManagementPanel({
     password: "",
     send_invitation: false,
   });
+  const [batchParentId, setBatchParentId] = useState("");
+  const [batchNewParentName, setBatchNewParentName] = useState("");
+  const [handledInitialPreset, setHandledInitialPreset] = useState(false);
+  const [batchRows, setBatchRows] = useState<PortalBatchRow[]>([]);
+  const [batchSendInvitation, setBatchSendInvitation] = useState(false);
+  const [batchResultTokens, setBatchResultTokens] = useState<
+    { email: string; token: string }[]
+  >([]);
 
   // Modal Konfirmasi Hapus
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -159,6 +208,7 @@ export function UserManagementPanel({
   const [busy, setBusy] = useState(false);
   const [copiedTokenId, setCopiedTokenId] = useState<string | null>(null);
   const [latestInviteToken, setLatestInviteToken] = useState<string | null>(null);
+  const [mfaTarget, setMfaTarget] = useState<MfaModalTarget | null>(null);
 
   useEffect(() => {
     if (mode === "internal") setActiveTab("internal");
@@ -216,7 +266,22 @@ export function UserManagementPanel({
     if (!payload) return [];
     const q = portalSearch.trim().toLowerCase();
     return payload.portal_users.filter((u) => {
-      if (portalCompanyFilter !== "all" && u.company_id !== portalCompanyFilter) {
+      const co = payload.companies.find((c) => c.id === u.company_id);
+      const effectiveParentId =
+        u.parent_company_id ?? co?.parent_company_id ?? null;
+
+      if (portalCompanyFilter !== "all") {
+        if (
+          u.company_id !== portalCompanyFilter &&
+          effectiveParentId !== portalCompanyFilter
+        ) {
+          return false;
+        }
+      }
+      if (portalScopeFilter === "parent" && effectiveParentId) {
+        return false;
+      }
+      if (portalScopeFilter === "subsidiary" && !effectiveParentId) {
         return false;
       }
       if (portalRoleFilter !== "all" && u.role !== portalRoleFilter) {
@@ -226,10 +291,12 @@ export function UserManagementPanel({
         return false;
       }
       if (q) {
-        const co = payload.companies.find((c) => c.id === u.company_id);
+        const parentCo = effectiveParentId
+          ? payload.companies.find((c) => c.id === effectiveParentId)
+          : null;
         const hay = `${u.full_name} ${u.email} ${u.phone ?? ""} ${
           co?.name ?? ""
-        }`.toLowerCase();
+        } ${parentCo?.name ?? ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -238,6 +305,7 @@ export function UserManagementPanel({
     payload,
     portalSearch,
     portalCompanyFilter,
+    portalScopeFilter,
     portalRoleFilter,
     portalStatusFilter,
   ]);
@@ -290,12 +358,60 @@ export function UserManagementPanel({
     setStaffModalOpen(true);
   }
 
-  function openPortalModal(u?: Omit<PortalUser, "password_hash">) {
+  function buildBatchRowsForParent(
+    parentId: string,
+    companies: CompanySummary[]
+  ): PortalBatchRow[] {
+    const parent = companies.find((c) => c.id === parentId);
+    if (!parent) return [];
+    const children = companies.filter((c) => c.parent_company_id === parent.id);
+    const list = [parent, ...children];
+    return list.map((c, idx) => ({
+      key: `co-${c.id}`,
+      selected: idx > 0 || children.length === 0,
+      isParent: c.id === parent.id,
+      company_id: c.id,
+      company_label: c.name,
+      new_subsidiary_name: "",
+      full_name: c.pic_name || "",
+      email: c.pic_email || "",
+      phone: c.pic_whatsapp || "",
+      role: c.id === parent.id ? "company_admin" : "company_staff",
+      password: "",
+    }));
+  }
+
+  function openPortalModal(
+    u?: Omit<PortalUser, "password_hash">,
+    presetMode?: PortalCreateMode,
+    presetParentId?: string
+  ) {
     setLatestInviteToken(null);
+    setBatchResultTokens([]);
+    const allCompanies = payload?.companies ?? [];
+    const rootCompanies = allCompanies.filter((c) => !c.parent_company_id);
+
     if (u) {
+      const co = allCompanies.find((c) => c.id === u.company_id);
+      const effectiveParentId =
+        u.parent_company_id ?? co?.parent_company_id ?? "";
+      setPortalCreateMode(
+        effectiveParentId ? "single_subsidiary" : "single_parent"
+      );
       setPortalForm({
         id: u.id,
         company_id: u.company_id,
+        parent_company_id: effectiveParentId,
+        new_parent_name: "",
+        new_subsidiary_name: "",
+        link_company_to_parent: Boolean(effectiveParentId),
+        access_scope:
+          u.access_scope ??
+          (effectiveParentId ? "perusahaan_saja" : "induk_dan_anak"),
+        controlled_by_parent:
+          u.controlled_by_parent !== undefined
+            ? u.controlled_by_parent
+            : Boolean(effectiveParentId),
         full_name: u.full_name,
         email: u.email,
         phone: u.phone ?? "",
@@ -305,24 +421,95 @@ export function UserManagementPanel({
         send_invitation: false,
       });
     } else {
-      const defaultCo =
-        payload?.companies.find((c) => c.status === "aktif")?.id ||
-        payload?.companies[0]?.id ||
-        "";
+      const modeToUse: PortalCreateMode = presetMode ?? "single_parent";
+      setPortalCreateMode(modeToUse);
+
+      const defaultParent =
+        (presetParentId
+          ? allCompanies.find((c) => c.id === presetParentId)
+          : undefined) ??
+        rootCompanies.find((c) =>
+          allCompanies.some((sub) => sub.parent_company_id === c.id)
+        ) ??
+        rootCompanies.find((c) => c.status === "aktif") ??
+        allCompanies[0];
+
+      const defaultParentId = defaultParent?.id || "";
+      const subsOfParent = allCompanies.filter(
+        (c) => c.parent_company_id === defaultParentId
+      );
+      const defaultTargetCo =
+        modeToUse === "single_subsidiary"
+          ? subsOfParent[0]?.id || "__NEW_SUBSIDIARY__"
+          : defaultParentId || "__NEW_PARENT__";
+      const pickedCo = allCompanies.find((c) => c.id === defaultTargetCo);
+
       setPortalForm({
         id: "",
-        company_id: defaultCo,
-        full_name: "",
-        email: "",
-        phone: "",
-        role: "company_admin",
+        company_id: defaultTargetCo,
+        parent_company_id: defaultParentId,
+        new_parent_name: "",
+        new_subsidiary_name: "",
+        link_company_to_parent: true,
+        access_scope:
+          modeToUse === "single_subsidiary"
+            ? "perusahaan_saja"
+            : "induk_dan_anak",
+        controlled_by_parent: modeToUse === "single_subsidiary",
+        full_name: pickedCo?.pic_name || "",
+        email: pickedCo?.pic_email || "",
+        phone: pickedCo?.pic_whatsapp || "",
+        role: modeToUse === "single_subsidiary" ? "company_staff" : "company_admin",
         status: "aktif",
         password: "",
         send_invitation: false,
       });
+
+      setBatchParentId(defaultParentId || "__NEW_PARENT__");
+      setBatchNewParentName("");
+      setBatchRows(
+        defaultParentId
+          ? buildBatchRowsForParent(defaultParentId, allCompanies)
+          : [
+              {
+                key: "new-parent",
+                selected: true,
+                isParent: true,
+                company_id: "__NEW_PARENT__",
+                company_label: "Perusahaan Induk Baru",
+                new_subsidiary_name: "",
+                full_name: "",
+                email: "",
+                phone: "",
+                role: "company_admin",
+                password: "",
+              },
+              {
+                key: "new-sub-1",
+                selected: true,
+                isParent: false,
+                company_id: "__NEW_SUBSIDIARY__",
+                company_label: "Anak Perusahaan Baru",
+                new_subsidiary_name: "",
+                full_name: "",
+                email: "",
+                phone: "",
+                role: "company_staff",
+                password: "",
+              },
+            ]
+      );
+      setBatchSendInvitation(false);
     }
     setPortalModalOpen(true);
   }
+
+  useEffect(() => {
+    if (!payload || !initialPortalCreateMode || handledInitialPreset) return;
+    setHandledInitialPreset(true);
+    openPortalModal(undefined, initialPortalCreateMode, initialParentCompanyId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payload, initialPortalCreateMode, initialParentCompanyId, handledInitialPreset]);
 
   async function saveInternalUser(e: React.FormEvent) {
     e.preventDefault();
@@ -374,6 +561,71 @@ export function UserManagementPanel({
     setBusy(true);
     try {
       const isEdit = Boolean(portalForm.id);
+
+      if (!isEdit && portalCreateMode === "batch") {
+        const selected = batchRows.filter((r) => r.selected);
+        if (!batchParentId) {
+          notify("error", "Pilih atau buat Perusahaan Induk terlebih dahulu.");
+          return;
+        }
+        if (batchParentId === "__NEW_PARENT__" && !batchNewParentName.trim()) {
+          notify("error", "Nama Perusahaan Induk Baru wajib diisi.");
+          return;
+        }
+        if (selected.length === 0) {
+          notify("error", "Centang minimal 1 perusahaan/anak perusahaan.");
+          return;
+        }
+        const res = await fetch("/api/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userType: "portal_batch",
+            parent_company_id: batchParentId,
+            new_parent_name:
+              batchParentId === "__NEW_PARENT__"
+                ? batchNewParentName.trim()
+                : undefined,
+            send_invitation: batchSendInvitation,
+            items: selected.map((r) => ({
+              company_id: r.company_id,
+              new_subsidiary_name: r.new_subsidiary_name,
+              full_name: r.full_name,
+              email: r.email,
+              phone: r.phone,
+              role: r.role,
+              password: r.password,
+            })),
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          notify("error", json.error || "Gagal menyimpan akun grup perusahaan.");
+          return;
+        }
+        const invites = Array.isArray(json.invitations)
+          ? json.invitations.map(
+              (inv: { email: string; token_preview: string }) => ({
+                email: inv.email,
+                token: inv.token_preview,
+              })
+            )
+          : [];
+        setBatchResultTokens(invites);
+        notify(
+          "success",
+          `${json.createdCount} akun Portal Customer berhasil dibuat & terhubung dengan Perusahaan Induk.`
+        );
+        if (invites.length === 0) {
+          setPortalModalOpen(false);
+        }
+        await fetchUsers();
+        await onMutated?.();
+        return;
+      }
+
+      const isSubMode =
+        !isEdit && portalCreateMode === "single_subsidiary";
       const res = await fetch("/api/users", {
         method: isEdit ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
@@ -381,6 +633,29 @@ export function UserManagementPanel({
           userType: "portal",
           ...(isEdit ? { id: portalForm.id } : {}),
           company_id: portalForm.company_id,
+          ...(isSubMode
+            ? {
+                parent_company_id: portalForm.parent_company_id,
+                new_subsidiary_name:
+                  portalForm.company_id === "__NEW_SUBSIDIARY__"
+                    ? portalForm.new_subsidiary_name
+                    : undefined,
+                link_company_to_parent: portalForm.link_company_to_parent,
+                access_scope: "perusahaan_saja",
+                controlled_by_parent: portalForm.controlled_by_parent,
+              }
+            : {
+                new_parent_name:
+                  !isEdit && portalForm.company_id === "__NEW_PARENT__"
+                    ? portalForm.new_parent_name
+                    : undefined,
+                parent_company_id: portalForm.parent_company_id || null,
+                link_company_to_parent:
+                  Boolean(portalForm.parent_company_id) &&
+                  portalForm.link_company_to_parent,
+                access_scope: portalForm.access_scope,
+                controlled_by_parent: portalForm.controlled_by_parent,
+              }),
           full_name: portalForm.full_name,
           email: portalForm.email,
           phone: portalForm.phone,
@@ -682,14 +957,45 @@ export function UserManagementPanel({
                               {ROLE_LABELS[s.role]}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-xs">
-                            {s.mfa_enabled ? "Wajib MFA" : "Opsional"}
+                          <td className="px-4 py-3 text-xs space-y-1">
+                            {s.mfa_enrolled_at ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#E7F6EC] px-2 py-0.5 text-[11px] font-medium text-[#0F7B3F]">
+                                <Smartphone className="h-3 w-3" />
+                                Google Auth Aktif
+                              </span>
+                            ) : s.mfa_enabled ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF3C7] px-2 py-0.5 text-[11px] font-medium text-[#B45309]">
+                                Wajib (Belum Setup)
+                              </span>
+                            ) : (
+                              <span className="text-[var(--gray-500)]">
+                                Opsional
+                              </span>
+                            )}
                           </td>
                           <td className="px-4 py-3">
                             <StatusPill status={s.status} />
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-2">
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() =>
+                                  setMfaTarget({
+                                    targetType: "internal",
+                                    targetId: s.id,
+                                    fullName: s.full_name,
+                                    email: s.email,
+                                    mfaEnabled: s.mfa_enabled,
+                                    mfaEnrolledAt: s.mfa_enrolled_at,
+                                  })
+                                }
+                                title="Hubungkan atau reset Google Authenticator"
+                              >
+                                <Smartphone className="h-3.5 w-3.5" />
+                                {s.mfa_enrolled_at ? "MFA Aktif" : "Setup MFA"}
+                              </Button>
                               <Button
                                 size="sm"
                                 variant="secondary"
@@ -773,15 +1079,37 @@ export function UserManagementPanel({
               <select
                 value={portalCompanyFilter}
                 onChange={(e) => setPortalCompanyFilter(e.target.value)}
-                className="h-9 max-w-[220px] rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-xs"
+                className="h-9 max-w-[230px] rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-xs"
               >
-                <option value="all">Semua Perusahaan</option>
-                {payload.companies.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                    {c.parent_company_id ? " (Anak)" : ""}
-                  </option>
-                ))}
+                <option value="all">Semua Perusahaan / Grup</option>
+                {payload.companies.map((c) => {
+                  const childCount = payload.companies.filter(
+                    (sub) => sub.parent_company_id === c.id
+                  ).length;
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                      {c.parent_company_id
+                        ? " (Anak)"
+                        : childCount > 0
+                        ? ` (Induk · ${childCount} anak)`
+                        : ""}
+                    </option>
+                  );
+                })}
+              </select>
+              <select
+                value={portalScopeFilter}
+                onChange={(e) =>
+                  setPortalScopeFilter(
+                    e.target.value as "all" | "parent" | "subsidiary"
+                  )
+                }
+                className="h-9 rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-xs"
+              >
+                <option value="all">Semua Lingkup</option>
+                <option value="parent">Perusahaan Induk / Mandiri</option>
+                <option value="subsidiary">Anak Perusahaan</option>
               </select>
               <select
                 value={portalRoleFilter}
@@ -810,10 +1138,26 @@ export function UserManagementPanel({
                 <option value="nonaktif">Nonaktif</option>
               </select>
             </div>
-            <Button onClick={() => openPortalModal()}>
-              <Plus className="h-4 w-4" />
-              Tambah User Portal
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="secondary"
+                onClick={() => openPortalModal(undefined, "batch")}
+              >
+                <Users className="h-4 w-4" />
+                + Akun Induk &amp; Anak
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => openPortalModal(undefined, "single_subsidiary")}
+              >
+                <GitBranch className="h-4 w-4" />
+                + Akun Anak Perusahaan
+              </Button>
+              <Button onClick={() => openPortalModal(undefined, "single_parent")}>
+                <Plus className="h-4 w-4" />
+                Tambah User Portal
+              </Button>
+            </div>
           </div>
 
           <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white shadow-[var(--shadow-sm)]">
@@ -822,7 +1166,7 @@ export function UserManagementPanel({
                 <thead className="bg-[var(--gray-50)] border-b border-[var(--gray-200)] text-xs font-semibold uppercase text-[var(--gray-500)]">
                   <tr>
                     <th className="px-4 py-3">Pengguna Portal</th>
-                    <th className="px-4 py-3">Perusahaan</th>
+                    <th className="px-4 py-3">Perusahaan &amp; Kontrol Induk</th>
                     <th className="px-4 py-3">Peran Portal</th>
                     <th className="px-4 py-3">Status &amp; Login Terakhir</th>
                     <th className="px-4 py-3 text-right">Aksi</th>
@@ -843,6 +1187,19 @@ export function UserManagementPanel({
                       const co = payload.companies.find(
                         (c) => c.id === u.company_id
                       );
+                      const effectiveParentId =
+                        u.parent_company_id ?? co?.parent_company_id ?? null;
+                      const parentCo = effectiveParentId
+                        ? payload.companies.find(
+                            (c) => c.id === effectiveParentId
+                          )
+                        : null;
+                      const childCount = co
+                        ? payload.companies.filter(
+                            (sub) => sub.parent_company_id === co.id
+                          ).length
+                        : 0;
+
                       return (
                         <tr
                           key={u.id}
@@ -856,21 +1213,52 @@ export function UserManagementPanel({
                               {u.email} · {u.phone || "-"}
                             </p>
                           </td>
-                          <td className="px-4 py-3 text-xs">
+                          <td className="px-4 py-3 text-xs space-y-1">
                             <div className="flex items-center gap-1.5 font-medium text-[var(--gray-900)]">
                               <Building2 className="h-3.5 w-3.5 text-[var(--gray-400)] shrink-0" />
                               <span>{co?.name || "Perusahaan terhapus"}</span>
                             </div>
-                            {co?.parent_company_id && (
-                              <span className="mt-0.5 inline-block rounded bg-[var(--gray-100)] px-1.5 py-0.5 text-[10px] text-[var(--gray-600)]">
-                                Anak Perusahaan
-                              </span>
+                            {effectiveParentId ? (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 rounded bg-[#E3EEFB] px-1.5 py-0.5 text-[10px] font-medium text-[#0B4A9E]">
+                                  <GitBranch className="h-2.5 w-2.5" />
+                                  Anak · Induk: {parentCo?.name || "—"}
+                                </span>
+                                {u.controlled_by_parent !== false && (
+                                  <span className="inline-flex items-center gap-0.5 rounded bg-[#E7F6EC] px-1.5 py-0.5 text-[10px] font-medium text-[#0F7B3F]">
+                                    <ShieldCheck className="h-2.5 w-2.5" />
+                                    Terkontrol Induk
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {childCount > 0 && (
+                                  <span className="inline-flex items-center gap-1 rounded bg-[#F3E8FF] px-1.5 py-0.5 text-[10px] font-medium text-[#6B21A8]">
+                                    <GitBranch className="h-2.5 w-2.5" />
+                                    Induk ({childCount} anak)
+                                  </span>
+                                )}
+                                <span className="rounded bg-[var(--gray-100)] px-1.5 py-0.5 text-[10px] text-[var(--gray-700)]">
+                                  {u.access_scope === "perusahaan_saja"
+                                    ? "Lingkup: Perusahaan Ini"
+                                    : "Lingkup: Induk & Semua Anak"}
+                                </span>
+                              </div>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-xs">
+                          <td className="px-4 py-3 text-xs space-y-1">
                             <span className="inline-flex items-center gap-1 rounded-full bg-[#E3EEFB] px-2.5 py-0.5 font-medium text-[#0B4A9E]">
                               {PORTAL_ROLE_LABELS[u.role]}
                             </span>
+                            {u.mfa_enrolled_at && (
+                              <div>
+                                <span className="inline-flex items-center gap-1 rounded-full bg-[#E7F6EC] px-2 py-0.5 text-[10px] font-medium text-[#0F7B3F]">
+                                  <Smartphone className="h-2.5 w-2.5" />
+                                  Google Auth Aktif
+                                </span>
+                              </div>
+                            )}
                           </td>
                           <td className="px-4 py-3 text-xs">
                             <StatusPill status={u.status} />
@@ -881,7 +1269,42 @@ export function UserManagementPanel({
                             </p>
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-2">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {!effectiveParentId && co && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() =>
+                                    openPortalModal(
+                                      undefined,
+                                      "single_subsidiary",
+                                      co.id
+                                    )
+                                  }
+                                  title="Tambah akun Portal untuk anak perusahaan di bawah induk ini"
+                                >
+                                  <GitBranch className="h-3.5 w-3.5" />
+                                  + Akun Anak
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() =>
+                                  setMfaTarget({
+                                    targetType: "portal",
+                                    targetId: u.id,
+                                    fullName: u.full_name,
+                                    email: u.email,
+                                    mfaEnabled: Boolean(u.mfa_enabled),
+                                    mfaEnrolledAt: u.mfa_enrolled_at,
+                                  })
+                                }
+                                title="Hubungkan atau reset Google Authenticator"
+                              >
+                                <Smartphone className="h-3.5 w-3.5" />
+                                {u.mfa_enrolled_at ? "MFA" : "+ MFA"}
+                              </Button>
                               <Button
                                 size="sm"
                                 variant="secondary"
@@ -1225,16 +1648,125 @@ export function UserManagementPanel({
         onClose={() => {
           setPortalModalOpen(false);
           setLatestInviteToken(null);
+          setBatchResultTokens([]);
         }}
         title={
           portalForm.id
             ? "Ubah User Portal Customer"
+            : portalCreateMode === "batch"
+            ? "Tambah Akun Portal Grup (Induk + Anak Perusahaan)"
+            : portalCreateMode === "single_subsidiary"
+            ? "Tambah Akun Anak Perusahaan (Terkontrol Induk)"
             : "Tambah User Portal Customer"
         }
-        subtitle="Kelola akses login perusahaan induk maupun anak perusahaan pada Portal Customer secara tersinkron."
-        size="sm"
+        subtitle="Setiap perusahaan induk maupun anak perusahaan dapat menggunakan email perusahaannya masing-masing dan tetap terhubung dalam kontrol induk."
+        size={portalCreateMode === "batch" && !portalForm.id ? "lg" : "md"}
       >
         <form onSubmit={savePortalUser} className="space-y-4">
+          {!portalForm.id && (
+            <div className="grid grid-cols-3 gap-1.5 rounded-[var(--radius-md)] border border-[var(--gray-200)] bg-[var(--gray-50)] p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalCreateMode("single_parent");
+                  const rootCo =
+                    payload.companies.find(
+                      (c) => !c.parent_company_id && c.status === "aktif"
+                    ) ?? payload.companies[0];
+                  setPortalForm((prev) => ({
+                    ...prev,
+                    company_id: rootCo?.id || "",
+                    parent_company_id: "",
+                    new_subsidiary_name: "",
+                    access_scope: "induk_dan_anak",
+                    controlled_by_parent: false,
+                    full_name: rootCo?.pic_name || "",
+                    email: rootCo?.pic_email || "",
+                    phone: rootCo?.pic_whatsapp || "",
+                    role: "company_admin",
+                  }));
+                }}
+                className={`rounded px-2.5 py-2 font-medium cursor-pointer text-center ${
+                  portalCreateMode === "single_parent"
+                    ? "bg-white text-[var(--primary)] shadow-xs"
+                    : "text-[var(--gray-600)] hover:text-[var(--gray-900)]"
+                }`}
+              >
+                Perusahaan Induk
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalCreateMode("single_subsidiary");
+                  const parentCo =
+                    payload.companies.find(
+                      (c) =>
+                        !c.parent_company_id &&
+                        payload.companies.some(
+                          (sub) => sub.parent_company_id === c.id
+                        )
+                    ) ??
+                    payload.companies.find((c) => !c.parent_company_id) ??
+                    payload.companies[0];
+                  const firstSub = parentCo
+                    ? payload.companies.find(
+                        (s) => s.parent_company_id === parentCo.id
+                      )
+                    : undefined;
+                  setPortalForm((prev) => ({
+                    ...prev,
+                    parent_company_id: parentCo?.id || "",
+                    company_id: firstSub?.id || "__NEW_SUBSIDIARY__",
+                    new_subsidiary_name: "",
+                    link_company_to_parent: true,
+                    access_scope: "perusahaan_saja",
+                    controlled_by_parent: true,
+                    full_name: firstSub?.pic_name || "",
+                    email: firstSub?.pic_email || "",
+                    phone: firstSub?.pic_whatsapp || "",
+                    role: "company_staff",
+                  }));
+                }}
+                className={`inline-flex items-center justify-center gap-1 rounded px-2.5 py-2 font-medium cursor-pointer ${
+                  portalCreateMode === "single_subsidiary"
+                    ? "bg-white text-[var(--primary)] shadow-xs"
+                    : "text-[var(--gray-600)] hover:text-[var(--gray-900)]"
+                }`}
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+                Anak Perusahaan
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPortalCreateMode("batch");
+                  const parentCo =
+                    payload.companies.find(
+                      (c) =>
+                        !c.parent_company_id &&
+                        payload.companies.some(
+                          (sub) => sub.parent_company_id === c.id
+                        )
+                    ) ??
+                    payload.companies.find((c) => !c.parent_company_id) ??
+                    payload.companies[0];
+                  const pid = parentCo?.id || "";
+                  setBatchParentId(pid);
+                  setBatchRows(
+                    pid ? buildBatchRowsForParent(pid, payload.companies) : []
+                  );
+                }}
+                className={`rounded px-2.5 py-2 font-medium cursor-pointer text-center ${
+                  portalCreateMode === "batch"
+                    ? "bg-white text-[var(--primary)] shadow-xs"
+                    : "text-[var(--gray-600)] hover:text-[var(--gray-900)]"
+                }`}
+              >
+                Sekaligus (Induk + Anak)
+              </button>
+            </div>
+          )}
+
           {latestInviteToken && (
             <div className="rounded-[var(--radius-md)] border border-[#0F7B3F]/30 bg-[#E7F6EC] p-3 text-xs text-[#0F7B3F] space-y-1">
               <p className="font-semibold">
@@ -1244,169 +1776,751 @@ export function UserManagementPanel({
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              Perusahaan Customer <span className="text-[var(--danger)]">*</span>
-            </label>
-            <select
-              required
-              value={portalForm.company_id}
-              onChange={(e) =>
-                setPortalForm({ ...portalForm, company_id: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
-            >
-              <option value="">-- Pilih Perusahaan --</option>
-              {payload.companies.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                  {c.parent_company_id ? " (Anak Perusahaan)" : ""}
-                </option>
+          {batchResultTokens.length > 0 && (
+            <div className="rounded-[var(--radius-md)] border border-[#0F7B3F]/30 bg-[#E7F6EC] p-3 text-xs text-[#0F7B3F] space-y-1.5">
+              <p className="font-semibold">
+                Token undangan Portal berhasil dibuat:
+              </p>
+              {batchResultTokens.map((t) => (
+                <p key={t.token} className="font-mono">
+                  {t.email}: <strong>{t.token}</strong>
+                </p>
               ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              Nama Lengkap <span className="text-[var(--danger)]">*</span>
-            </label>
-            <input
-              type="text"
-              required
-              value={portalForm.full_name}
-              onChange={(e) =>
-                setPortalForm({ ...portalForm, full_name: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              Email Login Portal <span className="text-[var(--danger)]">*</span>
-            </label>
-            <input
-              type="email"
-              required
-              value={portalForm.email}
-              onChange={(e) =>
-                setPortalForm({ ...portalForm, email: e.target.value })
-              }
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              No. WhatsApp / Telepon
-            </label>
-            <input
-              type="text"
-              value={portalForm.phone}
-              onChange={(e) =>
-                setPortalForm({ ...portalForm, phone: e.target.value })
-              }
-              placeholder="0812…"
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[var(--gray-700)]">
-                Peran Portal
-              </label>
-              <select
-                value={portalForm.role}
-                onChange={(e) =>
-                  setPortalForm({
-                    ...portalForm,
-                    role: e.target.value as PortalRole,
-                  })
-                }
-                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
-              >
-                {PORTAL_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {PORTAL_ROLE_LABELS[r]}
-                  </option>
-                ))}
-              </select>
             </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[var(--gray-700)]">
-                Status Akun
-              </label>
-              <select
-                value={portalForm.status}
-                onChange={(e) =>
-                  setPortalForm({
-                    ...portalForm,
-                    status: e.target.value as UserStatus,
-                  })
-                }
-                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
-              >
-                <option value="aktif">Aktif</option>
-                <option value="diundang">Diundang</option>
-                <option value="nonaktif">Nonaktif</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[var(--gray-700)]">
-              <span className="inline-flex items-center gap-1">
-                <KeyRound className="h-3.5 w-3.5 text-[var(--gray-500)]" />
-                {portalForm.id
-                  ? "Reset Kata Sandi Portal (Opsional)"
-                  : "Kata Sandi Portal (Opsional)"}
-              </span>
-            </label>
-            <input
-              type="password"
-              minLength={6}
-              value={portalForm.password}
-              onChange={(e) =>
-                setPortalForm({ ...portalForm, password: e.target.value })
-              }
-              placeholder="Minimal 6 karakter…"
-              className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
-            />
-          </div>
-
-          {!portalForm.id && portalForm.status !== "diundang" && (
-            <label className="flex items-center gap-2 text-xs text-[var(--gray-700)] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={portalForm.send_invitation}
-                onChange={(e) =>
-                  setPortalForm({
-                    ...portalForm,
-                    send_invitation: e.target.checked,
-                  })
-                }
-              />
-              <span>Sekaligus terbitkan token undangan aktivasi Portal</span>
-            </label>
           )}
 
-          <div className="flex justify-end gap-2 pt-2">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setPortalModalOpen(false);
-                setLatestInviteToken(null);
-              }}
-            >
-              {latestInviteToken ? "Tutup" : "Batal"}
-            </Button>
-            <Button type="submit" loading={busy}>
-              Simpan User Portal
-            </Button>
-          </div>
+          {/* MODE BATCH: INDUK + ANAK PERUSAHAAN SEKALIGUS */}
+          {!portalForm.id && portalCreateMode === "batch" ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--gray-700)]">
+                    Pilih Perusahaan Induk Pengendali{" "}
+                    <span className="text-[var(--danger)]">*</span>
+                  </label>
+                  <select
+                    required
+                    value={batchParentId}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setBatchParentId(pid);
+                      if (pid === "__NEW_PARENT__") {
+                        setBatchRows([
+                          {
+                            key: "new-parent",
+                            selected: true,
+                            isParent: true,
+                            company_id: "__NEW_PARENT__",
+                            company_label: "Perusahaan Induk Baru",
+                            new_subsidiary_name: "",
+                            full_name: "",
+                            email: "",
+                            phone: "",
+                            role: "company_admin",
+                            password: "",
+                          },
+                          {
+                            key: "new-sub-1",
+                            selected: true,
+                            isParent: false,
+                            company_id: "__NEW_SUBSIDIARY__",
+                            company_label: "Anak Perusahaan Baru",
+                            new_subsidiary_name: "",
+                            full_name: "",
+                            email: "",
+                            phone: "",
+                            role: "company_staff",
+                            password: "",
+                          },
+                        ]);
+                      } else {
+                        setBatchRows(
+                          pid ? buildBatchRowsForParent(pid, payload.companies) : []
+                        );
+                      }
+                    }}
+                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+                  >
+                    <option value="">-- Pilih Perusahaan Induk --</option>
+                    {payload.companies
+                      .filter((c) => !c.parent_company_id)
+                      .map((c) => {
+                        const subCount = payload.companies.filter(
+                          (s) => s.parent_company_id === c.id
+                        ).length;
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                            {subCount > 0 ? ` (${subCount} anak perusahaan)` : ""}
+                          </option>
+                        );
+                      })}
+                    <option value="__NEW_PARENT__">
+                      + Buat Perusahaan Induk Baru &amp; Anak Sekaligus
+                    </option>
+                  </select>
+                </div>
+
+                {batchParentId === "__NEW_PARENT__" && (
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--gray-700)]">
+                      Nama Perusahaan Induk Baru{" "}
+                      <span className="text-[var(--danger)]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={batchNewParentName}
+                      onChange={(e) => setBatchNewParentName(e.target.value)}
+                      placeholder="Misal: PT Induk Grup Nusantara"
+                      className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[var(--gray-600)]">
+                  Centang perusahaan induk atau anak perusahaan yang ingin dibuatkan akun. Setiap anak dapat memakai <strong>email perusahaannya masing-masing</strong>.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!batchParentId}
+                  onClick={() =>
+                    setBatchRows((prev) => [
+                      ...prev,
+                      {
+                        key: `new-${Date.now()}-${prev.length}`,
+                        selected: true,
+                        isParent: false,
+                        company_id: "__NEW_SUBSIDIARY__",
+                        company_label: "Anak Perusahaan Baru",
+                        new_subsidiary_name: "",
+                        full_name: "",
+                        email: "",
+                        phone: "",
+                        role: "company_staff",
+                        password: "",
+                      },
+                    ])
+                  }
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Tambah Baris Anak Perusahaan Baru
+                </Button>
+              </div>
+
+              <div className="max-h-[340px] overflow-auto rounded-[var(--radius-md)] border border-[var(--gray-200)]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="bg-[var(--gray-50)] border-b border-[var(--gray-200)] font-semibold uppercase text-[var(--gray-500)]">
+                    <tr>
+                      <th className="px-3 py-2 w-8">Pilih</th>
+                      <th className="px-3 py-2 min-w-[180px]">
+                        Perusahaan (Induk / Anak)
+                      </th>
+                      <th className="px-3 py-2 min-w-[140px]">Nama User</th>
+                      <th className="px-3 py-2 min-w-[190px]">
+                        Email Perusahaan Masing-Masing
+                      </th>
+                      <th className="px-3 py-2 min-w-[130px]">Peran Portal</th>
+                      <th className="px-3 py-2 min-w-[120px]">
+                        Kata Sandi (Opsional)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--gray-200)]">
+                    {batchRows.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-6 text-center text-[var(--gray-500)]"
+                        >
+                          Pilih Perusahaan Induk di atas untuk memuat daftar perusahaan.
+                        </td>
+                      </tr>
+                    ) : (
+                      batchRows.map((row, idx) => (
+                        <tr
+                          key={row.key}
+                          className={row.selected ? "bg-[#F8FBFF]" : "opacity-65"}
+                        >
+                          <td className="px-3 py-2 text-center">
+                            <input
+                              type="checkbox"
+                              checked={row.selected}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setBatchRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, selected: checked } : r
+                                  )
+                                );
+                              }}
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            {row.company_id === "__NEW_PARENT__" ? (
+                              <div>
+                                <p className="font-semibold text-[var(--gray-900)]">
+                                  {batchNewParentName.trim() || "Perusahaan Induk Baru"}
+                                </p>
+                                <span className="mt-0.5 inline-block rounded bg-[#F3E8FF] px-1.5 py-0.5 text-[10px] font-medium text-[#6B21A8]">
+                                  Perusahaan Induk Baru
+                                </span>
+                              </div>
+                            ) : row.company_id === "__NEW_SUBSIDIARY__" ? (
+                              <input
+                                type="text"
+                                required={row.selected}
+                                value={row.new_subsidiary_name}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setBatchRows((prev) =>
+                                    prev.map((r, i) =>
+                                      i === idx
+                                        ? { ...r, new_subsidiary_name: val }
+                                        : r
+                                    )
+                                  );
+                                }}
+                                placeholder="Nama PT Anak Baru…"
+                                className="h-8 w-full rounded border border-[var(--gray-300)] px-2 text-xs"
+                              />
+                            ) : (
+                              <div>
+                                <p className="font-semibold text-[var(--gray-900)]">
+                                  {row.company_label}
+                                </p>
+                                <span
+                                  className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                    row.isParent
+                                      ? "bg-[#F3E8FF] text-[#6B21A8]"
+                                      : "bg-[#E3EEFB] text-[#0B4A9E]"
+                                  }`}
+                                >
+                                  {row.isParent
+                                    ? "Perusahaan Induk"
+                                    : "Anak · Terkontrol Induk"}
+                                </span>
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="text"
+                              required={row.selected}
+                              disabled={!row.selected}
+                              value={row.full_name}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setBatchRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, full_name: val } : r
+                                  )
+                                );
+                              }}
+                              placeholder="Nama PIC…"
+                              className="h-8 w-full rounded border border-[var(--gray-300)] px-2 text-xs disabled:bg-[var(--gray-100)]"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="email"
+                              required={row.selected}
+                              disabled={!row.selected}
+                              value={row.email}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setBatchRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, email: val } : r
+                                  )
+                                );
+                              }}
+                              placeholder="pic@perusahaan.co.id"
+                              className="h-8 w-full rounded border border-[var(--gray-300)] px-2 text-xs disabled:bg-[var(--gray-100)]"
+                            />
+                          </td>
+                          <td className="px-3 py-2">
+                            <select
+                              disabled={!row.selected}
+                              value={row.role}
+                              onChange={(e) => {
+                                const val = e.target.value as PortalRole;
+                                setBatchRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, role: val } : r
+                                  )
+                                );
+                              }}
+                              className="h-8 w-full rounded border border-[var(--gray-300)] bg-white px-2 text-xs disabled:bg-[var(--gray-100)]"
+                            >
+                              {PORTAL_ROLES.map((r) => (
+                                <option key={r} value={r}>
+                                  {PORTAL_ROLE_LABELS[r]}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              type="password"
+                              minLength={6}
+                              disabled={!row.selected}
+                              value={row.password}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setBatchRows((prev) =>
+                                  prev.map((r, i) =>
+                                    i === idx ? { ...r, password: val } : r
+                                  )
+                                );
+                              }}
+                              placeholder="Min 6 kar."
+                              className="h-8 w-full rounded border border-[var(--gray-300)] px-2 text-xs disabled:bg-[var(--gray-100)]"
+                            />
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-[var(--gray-700)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={batchSendInvitation}
+                  onChange={(e) => setBatchSendInvitation(e.target.checked)}
+                />
+                <span>
+                  Terbitkan token undangan aktivasi Portal untuk setiap akun yang dipilih
+                </span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setPortalModalOpen(false);
+                    setBatchResultTokens([]);
+                  }}
+                >
+                  {batchResultTokens.length > 0 ? "Tutup" : "Batal"}
+                </Button>
+                <Button
+                  type="submit"
+                  loading={busy}
+                  disabled={batchRows.filter((r) => r.selected).length === 0}
+                >
+                  Buat {batchRows.filter((r) => r.selected).length} Akun Portal
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* MODE TUNGGAL (TAMBAH INDUK, TAMBAH ANAK, ATAU EDIT) */}
+              {(portalForm.id || portalCreateMode === "single_subsidiary") && (
+                <div>
+                  <label className="block text-xs font-medium text-[var(--gray-700)]">
+                    Perusahaan Induk Pengendali{" "}
+                    {portalCreateMode === "single_subsidiary" && (
+                      <span className="text-[var(--danger)]">*</span>
+                    )}
+                  </label>
+                  <select
+                    required={portalCreateMode === "single_subsidiary"}
+                    value={portalForm.parent_company_id}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      if (portalForm.id) {
+                        setPortalForm({
+                          ...portalForm,
+                          parent_company_id: pid,
+                          link_company_to_parent: Boolean(pid),
+                          controlled_by_parent: Boolean(pid),
+                          access_scope: pid
+                            ? "perusahaan_saja"
+                            : "induk_dan_anak",
+                        });
+                      } else {
+                        const subs = payload.companies.filter(
+                          (s) => s.parent_company_id === pid
+                        );
+                        const firstSub = subs[0];
+                        setPortalForm({
+                          ...portalForm,
+                          parent_company_id: pid,
+                          company_id: firstSub?.id || "__NEW_SUBSIDIARY__",
+                          full_name: firstSub?.pic_name || "",
+                          email: firstSub?.pic_email || "",
+                          phone: firstSub?.pic_whatsapp || "",
+                        });
+                      }
+                    }}
+                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+                  >
+                    {portalForm.id && (
+                      <option value="">
+                        -- Tidak Ada Induk (Perusahaan Induk / Mandiri) --
+                      </option>
+                    )}
+                    {!portalForm.id && (
+                      <option value="">-- Pilih Perusahaan Induk --</option>
+                    )}
+                    {payload.companies
+                      .filter(
+                        (c) =>
+                          !c.parent_company_id && c.id !== portalForm.company_id
+                      )
+                      .map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--gray-700)]">
+                  {portalCreateMode === "single_subsidiary" && !portalForm.id
+                    ? "Anak Perusahaan"
+                    : "Perusahaan Customer"}{" "}
+                  <span className="text-[var(--danger)]">*</span>
+                </label>
+                <select
+                  required
+                  value={portalForm.company_id}
+                  onChange={(e) => {
+                    const cid = e.target.value;
+                    const picked = payload.companies.find((c) => c.id === cid);
+                    setPortalForm((prev) => ({
+                      ...prev,
+                      company_id: cid,
+                      ...(!prev.id && picked
+                        ? {
+                            full_name: picked.pic_name || prev.full_name,
+                            email: picked.pic_email || "",
+                            phone: picked.pic_whatsapp || prev.phone,
+                          }
+                        : {}),
+                    }));
+                  }}
+                  className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+                >
+                  <option value="">-- Pilih Perusahaan --</option>
+                  {!portalForm.id && portalCreateMode === "single_subsidiary" ? (
+                    <>
+                      {payload.companies
+                        .filter(
+                          (c) =>
+                            c.parent_company_id === portalForm.parent_company_id
+                        )
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name} (Sudah terdaftar di induk ini)
+                          </option>
+                        ))}
+                      <option value="__NEW_SUBSIDIARY__">
+                        + Buat Anak Perusahaan Baru di Bawah Induk Ini
+                      </option>
+                      {payload.companies
+                        .filter(
+                          (c) =>
+                            !c.parent_company_id &&
+                            c.id !== portalForm.parent_company_id
+                        )
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            Tautkan: {c.name}
+                          </option>
+                        ))}
+                    </>
+                  ) : (
+                    <>
+                      {payload.companies.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                          {c.parent_company_id ? " (Anak Perusahaan)" : ""}
+                        </option>
+                      ))}
+                      {!portalForm.id && portalCreateMode === "single_parent" && (
+                        <option value="__NEW_PARENT__">
+                          + Buat Perusahaan Induk Baru
+                        </option>
+                      )}
+                    </>
+                  )}
+                </select>
+              </div>
+
+              {!portalForm.id &&
+                portalCreateMode === "single_parent" &&
+                portalForm.company_id === "__NEW_PARENT__" && (
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--gray-700)]">
+                      Nama Perusahaan Induk Baru{" "}
+                      <span className="text-[var(--danger)]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={portalForm.new_parent_name}
+                      onChange={(e) =>
+                        setPortalForm({
+                          ...portalForm,
+                          new_parent_name: e.target.value,
+                        })
+                      }
+                      placeholder="Misal: PT Induk Grup Nusantara"
+                      className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                    />
+                  </div>
+                )}
+
+              {!portalForm.id &&
+                portalCreateMode === "single_subsidiary" &&
+                portalForm.company_id === "__NEW_SUBSIDIARY__" && (
+                  <div>
+                    <label className="block text-xs font-medium text-[var(--gray-700)]">
+                      Nama Anak Perusahaan Baru{" "}
+                      <span className="text-[var(--danger)]">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={portalForm.new_subsidiary_name}
+                      onChange={(e) =>
+                        setPortalForm({
+                          ...portalForm,
+                          new_subsidiary_name: e.target.value,
+                        })
+                      }
+                      placeholder="Misal: PT Anak Perusahaan Nusantara"
+                      className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                    />
+                  </div>
+                )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--gray-700)]">
+                    Nama Lengkap <span className="text-[var(--danger)]">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={portalForm.full_name}
+                    onChange={(e) =>
+                      setPortalForm({ ...portalForm, full_name: e.target.value })
+                    }
+                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--gray-700)]">
+                    No. WhatsApp / Telepon
+                  </label>
+                  <input
+                    type="text"
+                    value={portalForm.phone}
+                    onChange={(e) =>
+                      setPortalForm({ ...portalForm, phone: e.target.value })
+                    }
+                    placeholder="0812…"
+                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--gray-700)]">
+                  Email Login Portal (Email Perusahaan Masing-Masing){" "}
+                  <span className="text-[var(--danger)]">*</span>
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={portalForm.email}
+                  onChange={(e) =>
+                    setPortalForm({ ...portalForm, email: e.target.value })
+                  }
+                  placeholder="pic@perusahaan-masing-masing.co.id"
+                  className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                />
+                <p className="mt-1 text-[11px] text-[var(--gray-500)]">
+                  Setiap anak perusahaan bebas menggunakan domain atau alamat email perusahaannya sendiri.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[var(--gray-700)]">
+                    Peran Portal
+                  </label>
+                  <select
+                    value={portalForm.role}
+                    onChange={(e) =>
+                      setPortalForm({
+                        ...portalForm,
+                        role: e.target.value as PortalRole,
+                      })
+                    }
+                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+                  >
+                    {PORTAL_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {PORTAL_ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-[var(--gray-700)]">
+                    Status Akun
+                  </label>
+                  <select
+                    value={portalForm.status}
+                    onChange={(e) =>
+                      setPortalForm({
+                        ...portalForm,
+                        status: e.target.value as UserStatus,
+                      })
+                    }
+                    className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+                  >
+                    <option value="aktif">Aktif</option>
+                    <option value="diundang">Diundang</option>
+                    <option value="nonaktif">Nonaktif</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-[var(--gray-700)]">
+                  <span className="inline-flex items-center gap-1">
+                    <KeyRound className="h-3.5 w-3.5 text-[var(--gray-500)]" />
+                    {portalForm.id
+                      ? "Reset Kata Sandi Portal (Opsional)"
+                      : "Kata Sandi Portal (Opsional)"}
+                  </span>
+                </label>
+                <input
+                  type="password"
+                  minLength={6}
+                  value={portalForm.password}
+                  onChange={(e) =>
+                    setPortalForm({ ...portalForm, password: e.target.value })
+                  }
+                  placeholder="Minimal 6 karakter…"
+                  className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                />
+              </div>
+
+              {/* Pengaturan Kontrol Induk - Anak */}
+              <div className="space-y-2 rounded-[var(--radius-md)] border border-[#0B4A9E]/20 bg-[#F4F8FD] p-3 text-xs">
+                {portalForm.parent_company_id ? (
+                  <>
+                    <label className="flex items-start gap-2 text-[var(--gray-800)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={portalForm.controlled_by_parent}
+                        onChange={(e) =>
+                          setPortalForm({
+                            ...portalForm,
+                            controlled_by_parent: e.target.checked,
+                          })
+                        }
+                        className="mt-0.5"
+                      />
+                      <span>
+                        <strong>Terkontrol oleh Perusahaan Induk</strong>
+                        <span className="mt-0.5 block text-[11px] text-[var(--gray-600)]">
+                          Perusahaan induk dapat memantau aktivitas, order, dan sertifikat anak perusahaan ini di Portal Customer.
+                        </span>
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-2 text-[var(--gray-700)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={portalForm.link_company_to_parent}
+                        onChange={(e) =>
+                          setPortalForm({
+                            ...portalForm,
+                            link_company_to_parent: e.target.checked,
+                          })
+                        }
+                      />
+                      <span>
+                        Sinkronkan relasi induk-anak pada master perusahaan
+                      </span>
+                    </label>
+                  </>
+                ) : (
+                  <div>
+                    <label className="block font-medium text-[var(--gray-800)]">
+                      Lingkup Akses Perusahaan Induk di Portal
+                    </label>
+                    <select
+                      value={portalForm.access_scope}
+                      onChange={(e) =>
+                        setPortalForm({
+                          ...portalForm,
+                          access_scope: e.target.value as PortalAccessScope,
+                        })
+                      }
+                      className="mt-1.5 h-9 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-2.5 text-xs"
+                    >
+                      <option value="induk_dan_anak">
+                        Perusahaan Induk + Pantau Seluruh Anak Perusahaan
+                      </option>
+                      <option value="perusahaan_saja">
+                        Hanya Perusahaan Ini Saja
+                      </option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {!portalForm.id && portalForm.status !== "diundang" && (
+                <label className="flex items-center gap-2 text-xs text-[var(--gray-700)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={portalForm.send_invitation}
+                    onChange={(e) =>
+                      setPortalForm({
+                        ...portalForm,
+                        send_invitation: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>Sekaligus terbitkan token undangan aktivasi Portal</span>
+                </label>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setPortalModalOpen(false);
+                    setLatestInviteToken(null);
+                  }}
+                >
+                  {latestInviteToken ? "Tutup" : "Batal"}
+                </Button>
+                <Button type="submit" loading={busy}>
+                  Simpan User Portal
+                </Button>
+              </div>
+            </>
+          )}
         </form>
       </Modal>
 
@@ -1446,6 +2560,16 @@ export function UserManagementPanel({
           </div>
         )}
       </Modal>
+      {/* Modal Setup / Reset Google Authenticator */}
+      <MfaSetupModal
+        target={mfaTarget}
+        onClose={() => setMfaTarget(null)}
+        onCompleted={async () => {
+          await fetchUsers();
+          await onMutated?.();
+        }}
+        onNotify={notify}
+      />
     </div>
   );
 }

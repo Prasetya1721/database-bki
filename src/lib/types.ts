@@ -84,6 +84,9 @@ export interface StaffProfile {
   role: StaffRole;
   status: UserStatus;
   mfa_enabled: boolean;
+  mfa_secret?: string | null;
+  mfa_enrolled_at?: string | null;
+  mfa_backup_hashes?: string[];
   password_hash?: string;
   created_at: string;
   updated_at: string;
@@ -120,15 +123,23 @@ export interface Company {
 }
 
 export type PortalRole = "company_admin" | "company_staff" | "company_viewer";
+export type PortalAccessScope = "induk_dan_anak" | "perusahaan_saja";
 
 export interface PortalUser {
   id: string;
   company_id: string;
+  parent_company_id?: string | null;
+  access_scope?: PortalAccessScope;
+  controlled_by_parent?: boolean;
   full_name: string;
   email: string;
   phone: string | null;
   role: PortalRole;
   status: UserStatus;
+  mfa_enabled?: boolean;
+  mfa_secret?: string | null;
+  mfa_enrolled_at?: string | null;
+  mfa_backup_hashes?: string[];
   password_hash?: string;
   last_login_at: string | null;
   created_at: string;

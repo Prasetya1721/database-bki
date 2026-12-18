@@ -85,16 +85,14 @@ export default function CompanyDetailPage() {
 
   const portalUsers = useMemo(
     () =>
-      (data?.portal_users ?? []).filter((u) => u.company_id === params.id),
-    [data, params.id]
+      (data?.portal_users ?? []).filter((u) => scopeIds.has(u.company_id)),
+    [data, scopeIds]
   );
 
   const invitations = useMemo(
     () =>
-      (data?.portal_invitations ?? []).filter(
-        (i) => i.company_id === params.id
-      ),
-    [data, params.id]
+      (data?.portal_invitations ?? []).filter((i) => scopeIds.has(i.company_id)),
+    [data, scopeIds]
   );
 
   if (!data) return null;
@@ -115,6 +113,7 @@ export default function CompanyDetailPage() {
     (s) => s.id === company.account_officer_id
   );
   const canManage = hasPermission(data.currentUser.role, "company:write");
+  const canManageUsers = hasPermission(data.currentUser.role, "staff:write");
   const canCreateOrder =
     hasPermission(data.currentUser.role, "submission:review") ||
     hasPermission(data.currentUser.role, "order:write");
@@ -306,38 +305,66 @@ export default function CompanyDetailPage() {
         </div>
 
         <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-5 shadow-[var(--shadow-sm)] space-y-3">
-          <h2 className="text-sm font-semibold text-[var(--gray-900)]">
-            Akun Portal Customer ({portalUsers.length})
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[var(--gray-900)]">
+              Akun Portal Customer ({portalUsers.length})
+            </h2>
+            {canManageUsers && (
+              <Link
+                href={`/pengaturan?tab=portal_users&createPortal=batch&parentId=${
+                  parentCompany ? parentCompany.id : company.id
+                }`}
+                className="text-[11px] font-semibold text-[var(--primary)] hover:underline"
+              >
+                Buat Akun Induk &amp; Anak →
+              </Link>
+            )}
+          </div>
           {portalUsers.length === 0 ? (
             <p className="text-xs text-[var(--gray-500)]">
               Belum ada akun portal terdaftar. Klik tombol{" "}
-              <strong>Undang ke Portal</strong> untuk mengirim undangan.
+              <strong>Undang ke Portal</strong> atau atur akun lengkap di menu{" "}
+              <strong>Pengaturan</strong>.
             </p>
           ) : (
             <ul className="space-y-2 text-xs">
-              {portalUsers.map((pu) => (
-                <li
-                  key={pu.id}
-                  className="flex items-center justify-between rounded-md bg-[var(--gray-50)] px-3 py-2"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-[var(--gray-900)] truncate">
-                      {pu.full_name}
-                    </p>
-                    <p className="text-[var(--gray-500)] truncate">{pu.email}</p>
-                  </div>
-                  <span
-                    className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      pu.status === "aktif"
-                        ? "bg-[#E7F6EC] text-[#0F7B3F]"
-                        : "bg-[#FFF4DB] text-[#9A5B00]"
-                    }`}
+              {portalUsers.map((pu) => {
+                const puCo = data.companies.find((c) => c.id === pu.company_id);
+                const isSubUser = pu.company_id !== company.id;
+                return (
+                  <li
+                    key={pu.id}
+                    className="flex items-center justify-between rounded-md bg-[var(--gray-50)] px-3 py-2"
                   >
-                    {pu.status === "aktif" ? "Aktif" : "Diundang"}
-                  </span>
-                </li>
-              ))}
+                    <div className="min-w-0">
+                      <p className="font-medium text-[var(--gray-900)] truncate">
+                        {pu.full_name}
+                        {isSubUser && puCo && (
+                          <span className="ml-1.5 rounded bg-[#E3EEFB] px-1.5 py-0.5 text-[10px] text-[#0B4A9E]">
+                            Anak: {puCo.name}
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[var(--gray-500)] truncate">{pu.email}</p>
+                    </div>
+                    <span
+                      className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        pu.status === "aktif"
+                          ? "bg-[#E7F6EC] text-[#0F7B3F]"
+                          : pu.status === "diundang"
+                          ? "bg-[#FFF4DB] text-[#9A5B00]"
+                          : "bg-[#EEF0F3] text-[#475467]"
+                      }`}
+                    >
+                      {pu.status === "aktif"
+                        ? "Aktif"
+                        : pu.status === "diundang"
+                        ? "Diundang"
+                        : "Nonaktif"}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {invitations.length > 0 && (
@@ -358,14 +385,26 @@ export default function CompanyDetailPage() {
                 Sub / Anak Perusahaan ({childCompanies.length})
               </h2>
             </div>
-            {canManage && !parentCompany && (
-              <Link href={`/perusahaan?parentId=${company.id}`}>
-                <Button size="sm" variant="secondary">
-                  <Plus className="h-3.5 w-3.5" />
-                  Tambah Sub-Perusahaan
-                </Button>
-              </Link>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {canManageUsers && !parentCompany && (
+                <Link
+                  href={`/pengaturan?tab=portal_users&createPortal=batch&parentId=${company.id}`}
+                >
+                  <Button size="sm" variant="secondary">
+                    <UserPlus className="h-3.5 w-3.5" />
+                    Buat Akun Portal Induk &amp; Anak
+                  </Button>
+                </Link>
+              )}
+              {canManage && !parentCompany && (
+                <Link href={`/perusahaan?parentId=${company.id}`}>
+                  <Button size="sm" variant="secondary">
+                    <Plus className="h-3.5 w-3.5" />
+                    Tambah Sub-Perusahaan
+                  </Button>
+                </Link>
+              )}
+            </div>
           </div>
           {childCompanies.length === 0 ? (
             <p className="px-5 py-6 text-xs text-[var(--gray-500)]">

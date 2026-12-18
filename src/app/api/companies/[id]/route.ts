@@ -49,6 +49,9 @@ export async function PATCH(
             db.portal_users.push({
               id: crypto.randomUUID(),
               company_id: id,
+              parent_company_id: co.parent_company_id ?? null,
+              access_scope: co.parent_company_id ? "perusahaan_saja" : "induk_dan_anak",
+              controlled_by_parent: Boolean(co.parent_company_id),
               full_name: body.full_name ? String(body.full_name).trim() : email.split("@")[0],
               email,
               phone: null,

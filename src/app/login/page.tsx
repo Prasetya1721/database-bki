@@ -74,6 +74,7 @@ export default function LoginPage() {
   const [mfaState, setMfaState] = useState<{
     staffId: string;
     fullName: string;
+    mfaMode: "totp" | "demo_6digit";
   } | null>(null);
   const [mfaCode, setMfaCode] = useState("123456");
 
@@ -116,7 +117,13 @@ export default function LoginPage() {
         return;
       }
       if (json.mfaRequired) {
-        setMfaState({ staffId: json.staffId, fullName: json.fullName });
+        const mode = json.mfaMode === "totp" ? "totp" : "demo_6digit";
+        setMfaState({
+          staffId: json.staffId,
+          fullName: json.fullName,
+          mfaMode: mode,
+        });
+        setMfaCode(mode === "totp" ? "" : "123456");
         return;
       }
       router.replace("/");
@@ -425,20 +432,28 @@ export default function LoginPage() {
                   <h2 className="mt-3 text-lg font-bold text-[var(--gray-900)]">
                     Verifikasi Dua Langkah (MFA)
                   </h2>
-                  <p className="mt-1 text-xs text-[var(--gray-500)]">
-                    Peran <strong>{mfaState.fullName}</strong> mewajibkan kode
-                    MFA 6 digit (demo: <code className="font-mono">123456</code>).
-                  </p>
+                  {mfaState.mfaMode === "totp" ? (
+                    <p className="mt-1 text-xs text-[var(--gray-500)]">
+                      Akun <strong>{mfaState.fullName}</strong> terhubung ke{" "}
+                      <strong>Google Authenticator</strong>. Masukkan 6 digit kode OTP dari aplikasi (atau kode cadangan 8 karakter).
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-xs text-[var(--gray-500)]">
+                      Peran <strong>{mfaState.fullName}</strong> mewajibkan MFA
+                      6 digit (mode demo: <code className="font-mono">123456</code> · hubungkan Google Authenticator di menu Pengaturan).
+                    </p>
+                  )}
                 </div>
 
                 <input
                   id="mfa"
                   type="text"
-                  inputMode="numeric"
-                  maxLength={6}
+                  autoFocus
+                  maxLength={9}
                   value={mfaCode}
                   onChange={(e) => setMfaCode(e.target.value)}
-                  className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-center font-mono text-lg tracking-[0.4em]"
+                  placeholder={mfaState.mfaMode === "totp" ? "000000" : "123456"}
+                  className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-center font-mono text-lg tracking-[0.35em]"
                 />
 
                 {error && (

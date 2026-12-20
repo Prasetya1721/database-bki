@@ -5,6 +5,10 @@ import {
   ensureDevPortalConfig,
   verifyPortalAuth,
 } from "@/lib/server/portal-bridge";
+import {
+  resolvePortalIdentityFromDb,
+  touchOnlineAccount,
+} from "@/lib/server/presence";
 import { consumeBackupCode, verifyTotpCode } from "@/lib/server/totp";
 
 export const dynamic = "force-dynamic";
@@ -61,7 +65,35 @@ export async function POST(req: Request) {
     );
   }
 
+  const markPortalOnline = (detail: string) => {
+    const identity = resolvePortalIdentityFromDb(db, {
+      portalUserId: target.id,
+      email: target.email,
+      companyId: target.company_id,
+      fullName: target.full_name,
+      role: target.role,
+    });
+    if (identity) {
+      touchOnlineAccount({
+        accountType: "portal",
+        userId: identity.userId,
+        fullName: identity.fullName,
+        email: identity.email,
+        role: identity.role,
+        companyId: identity.companyId,
+        companyName: identity.companyName,
+        parentCompanyId: identity.parentCompanyId,
+        parentCompanyName: identity.parentCompanyName,
+        transport: "PORTAL_MFA",
+        currentPath: body.current_path ? String(body.current_path) : "/portal",
+        logEvent: "ONLINE",
+        logDetail: detail,
+      });
+    }
+  };
+
   if (!target.mfa_enabled || !target.mfa_secret || !target.mfa_enrolled_at) {
+    markPortalOnline("Verifikasi sesi login Portal (tanpa MFA)");
     return NextResponse.json(
       { ok: true, mfaRequired: false, verified: true },
       { status: 200, headers: corsHeaders }
@@ -69,6 +101,7 @@ export async function POST(req: Request) {
   }
 
   if (verifyTotpCode(target.mfa_secret, code, 1)) {
+    markPortalOnline("Login Portal berhasil via Google Authenticator (TOTP)");
     return NextResponse.json(
       { ok: true, mfaRequired: true, verified: true, method: "totp" },
       { status: 200, headers: corsHeaders }
@@ -94,6 +127,7 @@ export async function POST(req: Request) {
         );
       }
     });
+    markPortalOnline("Login Portal berhasil via Kode Cadangan MFA");
     return NextResponse.json(
       { ok: true, mfaRequired: true, verified: true, method: "backup_code" },
       { status: 200, headers: corsHeaders }

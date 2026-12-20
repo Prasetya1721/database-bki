@@ -8,6 +8,10 @@ import {
   recordPortalSyncLog,
   verifyPortalAuth,
 } from "@/lib/server/portal-bridge";
+import {
+  resolvePortalIdentityFromDb,
+  touchOnlineAccount,
+} from "@/lib/server/presence";
 
 export const dynamic = "force-dynamic";
 
@@ -116,6 +120,34 @@ export async function GET(req: Request) {
         )
       : [],
   };
+
+  const portalUserParam =
+    url.searchParams.get("portal_user_id") ||
+    req.headers.get("x-bki-portal-user");
+  const portalEmailParam =
+    url.searchParams.get("email") || req.headers.get("x-bki-portal-email");
+  if (portalUserParam || portalEmailParam) {
+    const portalIdentity = resolvePortalIdentityFromDb(db, {
+      portalUserId: portalUserParam,
+      email: portalEmailParam,
+      companyId,
+    });
+    if (portalIdentity) {
+      touchOnlineAccount({
+        accountType: "portal",
+        userId: portalIdentity.userId,
+        fullName: portalIdentity.fullName,
+        email: portalIdentity.email,
+        role: portalIdentity.role,
+        companyId: portalIdentity.companyId,
+        companyName: portalIdentity.companyName,
+        parentCompanyId: portalIdentity.parentCompanyId,
+        parentCompanyName: portalIdentity.parentCompanyName,
+        transport: "PORTAL_HEARTBEAT",
+        currentPath: url.searchParams.get("path") || "/portal",
+      });
+    }
+  }
 
   recordPortalSyncLog({
     direction: "DB_TO_PORTAL",

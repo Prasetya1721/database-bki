@@ -6,6 +6,11 @@ import {
   recordPortalSyncLog,
   verifyPortalAuth,
 } from "@/lib/server/portal-bridge";
+import {
+  disconnectOnlineAccount,
+  resolvePortalIdentityFromDb,
+  touchOnlineAccount,
+} from "@/lib/server/presence";
 import { PortalSyncEntity } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -50,6 +55,36 @@ export async function GET(req: Request) {
   const heartbeatMs = Math.max(5000, cfg.heartbeat_interval_ms || 15000);
   let cleanup: (() => void) | null = null;
 
+  const portalIdentity = resolvePortalIdentityFromDb(db, {
+    portalUserId:
+      url.searchParams.get("portal_user_id") ||
+      req.headers.get("x-bki-portal-user"),
+    email:
+      url.searchParams.get("email") || req.headers.get("x-bki-portal-email"),
+    companyId:
+      url.searchParams.get("company_id") ||
+      req.headers.get("x-bki-company-id"),
+  });
+
+  if (portalIdentity) {
+    touchOnlineAccount({
+      accountType: "portal",
+      userId: portalIdentity.userId,
+      fullName: portalIdentity.fullName,
+      email: portalIdentity.email,
+      role: portalIdentity.role,
+      companyId: portalIdentity.companyId,
+      companyName: portalIdentity.companyName,
+      parentCompanyId: portalIdentity.parentCompanyId,
+      parentCompanyName: portalIdentity.parentCompanyName,
+      transport: "SSE",
+      currentPath: url.searchParams.get("path") || "/portal",
+      connectionDelta: 1,
+      logEvent: "ONLINE",
+      logDetail: "Terhubung ke stream SSE Portal Perusahaan",
+    });
+  }
+
   recordPortalSyncLog({
     direction: "DB_TO_PORTAL",
     transport: "SSE",
@@ -58,7 +93,9 @@ export async function GET(req: Request) {
     status: "OK",
     http_status: 200,
     latency_ms: 0,
-    message: "Web Portal terhubung ke stream SSE realtime",
+    message: portalIdentity
+      ? `Portal SSE terhubung: ${portalIdentity.email}${portalIdentity.companyName ? ` (${portalIdentity.companyName})` : ""}`
+      : "Web Portal terhubung ke stream SSE realtime",
   });
 
   const stream = new ReadableStream({
@@ -95,15 +132,49 @@ export async function GET(req: Request) {
       const keepalive = setInterval(() => {
         try {
           controller.enqueue(encoder.encode(`: ping\n\n`));
+          if (portalIdentity) {
+            touchOnlineAccount({
+              accountType: "portal",
+              userId: portalIdentity.userId,
+              fullName: portalIdentity.fullName,
+              email: portalIdentity.email,
+              role: portalIdentity.role,
+              companyId: portalIdentity.companyId,
+              companyName: portalIdentity.companyName,
+              parentCompanyId: portalIdentity.parentCompanyId,
+              parentCompanyName: portalIdentity.parentCompanyName,
+              transport: "SSE",
+            });
+          }
         } catch {
           clearInterval(keepalive);
         }
       }, heartbeatMs);
 
+      let cleaned = false;
       cleanup = () => {
+        if (cleaned) return;
+        cleaned = true;
         clearInterval(keepalive);
         unsubscribe();
+        if (portalIdentity) {
+          disconnectOnlineAccount({
+            accountType: "portal",
+            userId: portalIdentity.userId,
+            connectionDelta: -1,
+            reason: "Koneksi SSE Portal terputus",
+          });
+        }
       };
+
+      req.signal?.addEventListener("abort", () => {
+        cleanup?.();
+        try {
+          controller.close();
+        } catch {
+          // ignore
+        }
+      });
     },
     cancel() {
       if (cleanup) cleanup();

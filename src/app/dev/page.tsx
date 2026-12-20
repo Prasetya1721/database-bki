@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   Activity,
   ArrowLeft,
+  Building2,
   Check,
   CheckCircle2,
   Code2,
@@ -20,6 +21,7 @@ import {
   Radio,
   RefreshCw,
   Save,
+  Search,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -99,7 +101,64 @@ interface UserTelemetryStats {
   subsidiaryCompanies: number;
 }
 
-type SnippetTab = "env" | "sse" | "webhook" | "mfa";
+type OnlineAccountType = "internal" | "portal";
+type PresenceTransport =
+  | "SSE"
+  | "SESSION"
+  | "PORTAL_HEARTBEAT"
+  | "PORTAL_WEBHOOK"
+  | "PORTAL_MFA";
+
+interface OnlineAccountView {
+  key: string;
+  accountType: OnlineAccountType;
+  userId: string;
+  fullName: string;
+  email: string;
+  role: string;
+  companyId: string | null;
+  companyName: string | null;
+  parentCompanyId: string | null;
+  parentCompanyName: string | null;
+  transport: PresenceTransport;
+  currentPath: string | null;
+  activeConnections: number;
+  connectedAt: string;
+  lastSeenAt: string;
+  disconnectedAt: string | null;
+  isOnline: boolean;
+}
+
+interface PresenceLogEntry {
+  id: string;
+  at: string;
+  event: "ONLINE" | "AKTIVITAS" | "OFFLINE";
+  accountType: OnlineAccountType;
+  userId: string;
+  fullName: string;
+  email: string;
+  role: string;
+  companyName: string | null;
+  parentCompanyName: string | null;
+  transport: PresenceTransport;
+  detail: string;
+}
+
+interface PresenceSnapshot {
+  serverTime: string;
+  summary: {
+    totalOnline: number;
+    internalOnline: number;
+    portalOnline: number;
+    portalParentOnline: number;
+    portalSubsidiaryOnline: number;
+    trackedCount: number;
+  };
+  accounts: OnlineAccountView[];
+  logs: PresenceLogEntry[];
+}
+
+type SnippetTab = "env" | "sse" | "webhook" | "mfa" | "presence";
 
 export default function DeveloperConsolePage() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -153,7 +212,16 @@ export default function DeveloperConsolePage() {
   } | null>(null);
 
   const [snippetTab, setSnippetTab] = useState<SnippetTab>("env");
-  const [devTab, setDevTab] = useState<"bridge" | "internal" | "portal">("bridge");
+  const [devTab, setDevTab] = useState<"bridge" | "internal" | "portal" | "online">("bridge");
+  const [presence, setPresence] = useState<PresenceSnapshot | null>(null);
+  const [presenceStreamStatus, setPresenceStreamStatus] = useState<
+    "connecting" | "live" | "error"
+  >("connecting");
+  const [presenceFilter, setPresenceFilter] = useState<
+    "all" | "internal" | "portal_parent" | "portal_subsidiary"
+  >("all");
+  const [presenceSearch, setPresenceSearch] = useState("");
+  const [showOfflineTracked, setShowOfflineTracked] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [origin, setOrigin] = useState("http://localhost:3000");
 
@@ -166,6 +234,8 @@ export default function DeveloperConsolePage() {
         setDevTab("portal");
       } else if (t === "internal") {
         setDevTab("internal");
+      } else if (t === "online") {
+        setDevTab("online");
       }
     }
   }, []);
@@ -234,6 +304,120 @@ export default function DeveloperConsolePage() {
       void loadBridgeState();
     }
   }, [authenticated, loadBridgeState]);
+
+  const refreshPresenceOnce = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dev/online-accounts", { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as PresenceSnapshot;
+        setPresence(json);
+      }
+    } catch {
+      // Abaikan jika gagal sesaat
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) {
+      setPresence(null);
+      return;
+    }
+
+    setPresenceStreamStatus("connecting");
+    const es = new EventSource("/api/dev/online-accounts?stream=1");
+
+    const onPresence = (ev: MessageEvent) => {
+      try {
+        const data = JSON.parse(ev.data) as PresenceSnapshot;
+        setPresence(data);
+        setPresenceStreamStatus("live");
+      } catch {
+        // Abaikan payload malformed
+      }
+    };
+
+    es.addEventListener("presence", onPresence as EventListener);
+    es.onopen = () => setPresenceStreamStatus("live");
+    es.onerror = () => setPresenceStreamStatus("connecting");
+
+    return () => {
+      es.removeEventListener("presence", onPresence as EventListener);
+      es.close();
+    };
+  }, [authenticated]);
+
+  async function handleClearPresenceLogs() {
+    const res = await fetch("/api/dev/online-accounts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "clear_logs" }),
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { snapshot?: PresenceSnapshot };
+      if (json.snapshot) setPresence(json.snapshot);
+    }
+  }
+
+  const filteredOnlineAccounts = useMemo(() => {
+    const list = presence?.accounts ?? [];
+    const q = presenceSearch.trim().toLowerCase();
+    return list.filter((acc) => {
+      if (!showOfflineTracked && !acc.isOnline) return false;
+      if (presenceFilter === "internal" && acc.accountType !== "internal") {
+        return false;
+      }
+      if (
+        presenceFilter === "portal_parent" &&
+        (acc.accountType !== "portal" || Boolean(acc.parentCompanyName))
+      ) {
+        return false;
+      }
+      if (
+        presenceFilter === "portal_subsidiary" &&
+        (acc.accountType !== "portal" || !acc.parentCompanyName)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        acc.fullName.toLowerCase().includes(q) ||
+        acc.email.toLowerCase().includes(q) ||
+        acc.role.toLowerCase().includes(q) ||
+        (acc.companyName || "").toLowerCase().includes(q) ||
+        (acc.parentCompanyName || "").toLowerCase().includes(q)
+      );
+    });
+  }, [presence, presenceFilter, presenceSearch, showOfflineTracked]);
+
+  const filteredPresenceLogs = useMemo(() => {
+    const list = presence?.logs ?? [];
+    const q = presenceSearch.trim().toLowerCase();
+    return list.filter((entry) => {
+      if (presenceFilter === "internal" && entry.accountType !== "internal") {
+        return false;
+      }
+      if (
+        presenceFilter === "portal_parent" &&
+        (entry.accountType !== "portal" || Boolean(entry.parentCompanyName))
+      ) {
+        return false;
+      }
+      if (
+        presenceFilter === "portal_subsidiary" &&
+        (entry.accountType !== "portal" || !entry.parentCompanyName)
+      ) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        entry.fullName.toLowerCase().includes(q) ||
+        entry.email.toLowerCase().includes(q) ||
+        entry.detail.toLowerCase().includes(q) ||
+        (entry.companyName || "").toLowerCase().includes(q) ||
+        (entry.parentCompanyName || "").toLowerCase().includes(q)
+      );
+    });
+  }, [presence, presenceFilter, presenceSearch]);
 
   async function handleDevLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -504,7 +688,38 @@ const res = await fetch(\`\${process.env.BKI_DATABASE_API_URL}/api/portal-sync/v
 });
 const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp" | "backup_code" }`;
 
-    return { env: envSnippet, sse: sseSnippet, webhook: webhookSnippet, mfa: mfaSnippet };
+    const presenceSnippet = `// Kirim status Online/Heartbeat/Logout akun Portal Perusahaan (Pusat & Anak) ke Dev Console CRM
+async function reportPortalPresence(
+  action: "login" | "heartbeat" | "logout",
+  portalUser: { id: string; email: string; company_id: string; full_name?: string; role?: string },
+  currentPath = "/portal"
+) {
+  await fetch(\`\${process.env.BKI_DATABASE_API_URL}/api/portal-sync/presence\`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-bki-sync-secret": process.env.BKI_SYNC_SECRET!,
+    },
+    body: JSON.stringify({
+      action,
+      portal_user_id: portalUser.id,
+      email: portalUser.email,
+      company_id: portalUser.company_id,
+      full_name: portalUser.full_name,
+      role: portalUser.role,
+      current_path: currentPath,
+    }),
+  });
+}
+// Disarankan memanggil action: "heartbeat" setiap 30 detik saat user portal aktif.`;
+
+    return {
+      env: envSnippet,
+      sse: sseSnippet,
+      webhook: webhookSnippet,
+      mfa: mfaSnippet,
+      presence: presenceSnippet,
+    };
   }, [origin, sharedSecret, mode, supabaseUrl, realtimeChannel]);
 
   if (!authChecked) {
@@ -780,9 +995,416 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
               </span>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => setDevTab("online")}
+            className={`inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium whitespace-nowrap cursor-pointer ${
+              devTab === "online"
+                ? "border-[#0F7B3F] text-[#0F7B3F]"
+                : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                presenceStreamStatus === "live"
+                  ? "bg-[#12B76A] animate-pulse"
+                  : "bg-[#F79009]"
+              }`}
+            />
+            <Activity className="h-4 w-4" />
+            Akun Online Realtime
+            <span className="rounded-full bg-[#E7F6EC] px-2 py-0.5 text-[11px] font-semibold text-[#0F7B3F] tabular-nums">
+              {presence?.summary.totalOnline ?? 0}
+            </span>
+          </button>
         </div>
 
-        {devTab === "internal" ? (
+        {devTab === "online" ? (
+          <div className="space-y-5">
+            {/* Bar Status Stream & Kartu Ringkasan Online */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white px-5 py-3.5 shadow-[var(--shadow-sm)]">
+              <div className="flex items-center gap-2.5 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold ${
+                    presenceStreamStatus === "live"
+                      ? "bg-[#E7F6EC] text-[#0F7B3F]"
+                      : "bg-[#FEF3C7] text-[#B45309]"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      presenceStreamStatus === "live"
+                        ? "bg-[#12B76A] animate-pulse"
+                        : "bg-[#D97706]"
+                    }`}
+                  />
+                  {presenceStreamStatus === "live"
+                    ? "STREAM SSE REALTIME AKTIF"
+                    : "Menyambungkan Stream..."}
+                </span>
+                <span className="text-[var(--gray-500)]">
+                  Pembaruan server:{" "}
+                  <strong className="font-mono text-[var(--gray-800)] tabular-nums">
+                    {presence?.serverTime
+                      ? formatDateTimeWib(presence.serverTime)
+                      : "-"}
+                  </strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={refreshPresenceOnce}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Refresh Snapshot
+                </Button>
+                {(presence?.logs.length ?? 0) > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={handleClearPresenceLogs}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Bersihkan Log
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                  <span>Total Akun Online</span>
+                  <Wifi className="h-4 w-4 text-[#0F7B3F]" />
+                </div>
+                <p className="mt-1.5 text-2xl font-bold text-[#0F7B3F] tabular-nums">
+                  {presence?.summary.totalOnline ?? 0}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--gray-500)] tabular-nums">
+                  {presence?.summary.trackedCount ?? 0} akun tercatat pada sesi server ini
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                  <span>Internal BKI Online</span>
+                  <Users className="h-4 w-4 text-[#0B4A9E]" />
+                </div>
+                <p className="mt-1.5 text-2xl font-bold text-[#0B4A9E] tabular-nums">
+                  {presence?.summary.internalOnline ?? 0}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--gray-500)]">
+                  Admin, AO, Operasional &amp; Developer via SSE/Session
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                  <span>Portal Perusahaan Pusat</span>
+                  <Building2 className="h-4 w-4 text-[#6B21A8]" />
+                </div>
+                <p className="mt-1.5 text-2xl font-bold text-[#6B21A8] tabular-nums">
+                  {presence?.summary.portalParentOnline ?? 0}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--gray-500)]">
+                  Akun Induk / Mandiri online di Web Portal
+                </p>
+              </div>
+
+              <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+                <div className="flex items-center justify-between text-xs text-[var(--gray-500)]">
+                  <span>Portal Anak Perusahaan</span>
+                  <GitBranch className="h-4 w-4 text-[#0891B2]" />
+                </div>
+                <p className="mt-1.5 text-2xl font-bold text-[#0891B2] tabular-nums">
+                  {presence?.summary.portalSubsidiaryOnline ?? 0}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--gray-500)]">
+                  Akun cabang/anak perusahaan terkontrol di Web Portal
+                </p>
+              </div>
+            </div>
+
+            {/* Filter & Pencarian */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ["all", "Semua Akun"],
+                    ["internal", "Internal BKI"],
+                    ["portal_parent", "Portal Pusat (Induk)"],
+                    ["portal_subsidiary", "Portal Anak Perusahaan"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setPresenceFilter(k)}
+                    className={`rounded-full px-3 py-1.5 text-xs font-medium cursor-pointer transition-colors ${
+                      presenceFilter === k
+                        ? "bg-[#0B4A9E] text-white"
+                        : "bg-[var(--gray-100)] text-[var(--gray-700)] hover:bg-[var(--gray-200)]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-2 text-xs text-[var(--gray-700)] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={showOfflineTracked}
+                    onChange={(e) => setShowOfflineTracked(e.target.checked)}
+                    className="h-4 w-4 rounded border-[var(--gray-300)]"
+                  />
+                  Tampilkan yang baru offline
+                </label>
+                <div className="relative">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--gray-400)]" />
+                  <input
+                    type="text"
+                    value={presenceSearch}
+                    onChange={(e) => setPresenceSearch(e.target.value)}
+                    placeholder="Cari nama, email, PT..."
+                    className="h-8.5 w-56 rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white pl-8 pr-3 text-xs focus:border-[#0B4A9E] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Tabel Daftar Akun Online / Sesi Aktif */}
+            <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white shadow-[var(--shadow-sm)]">
+              <div className="border-b border-[var(--gray-200)] px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-[var(--gray-900)]">
+                  Daftar Akun Online Realtime ({filteredOnlineAccounts.length})
+                </h2>
+                <p className="text-xs text-[var(--gray-500)]">
+                  Memantau akun staf Internal BKI serta akun Portal Perusahaan
+                  Pusat &amp; Anak Perusahaan secara realtime. Grace period
+                  sesi tanpa SSE adalah 90 detik.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="border-b border-[var(--gray-200)] bg-[var(--gray-50)] font-semibold uppercase text-[var(--gray-500)]">
+                    <tr>
+                      <th className="px-4 py-2.5">Status</th>
+                      <th className="px-4 py-2.5">Sumber / Perusahaan</th>
+                      <th className="px-4 py-2.5">Pengguna</th>
+                      <th className="px-4 py-2.5">Peran</th>
+                      <th className="px-4 py-2.5">Transpor &amp; Halaman</th>
+                      <th className="px-4 py-2.5">Terakhir Terpantau (WIB)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--gray-200)]">
+                    {filteredOnlineAccounts.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-8 text-center text-[var(--gray-500)]"
+                        >
+                          Belum ada akun yang cocok dengan filter saat ini.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredOnlineAccounts.map((acc) => (
+                        <tr key={acc.key} className="hover:bg-[var(--gray-50)]">
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            {acc.isOnline ? (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E7F6EC] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#0F7B3F]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#12B76A]" />
+                                ONLINE
+                                {acc.activeConnections > 1 && (
+                                  <span className="ml-0.5 text-[10px]">
+                                    ({acc.activeConnections} tab)
+                                  </span>
+                                )}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gray-100)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--gray-600)]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[var(--gray-400)]" />
+                                OFFLINE
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {acc.accountType === "internal" ? (
+                              <div>
+                                <span className="inline-flex items-center gap-1 rounded bg-[#E3EEFB] px-2 py-0.5 text-[11px] font-semibold text-[#0B4A9E]">
+                                  Internal BKI
+                                </span>
+                              </div>
+                            ) : (
+                              <div className="space-y-0.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold ${
+                                      acc.parentCompanyName
+                                        ? "bg-[#E0F2FE] text-[#0369A1]"
+                                        : "bg-[#F3E8FF] text-[#6B21A8]"
+                                    }`}
+                                  >
+                                    {acc.parentCompanyName
+                                      ? "Portal Anak Perusahaan"
+                                      : "Portal Pusat / Mandiri"}
+                                  </span>
+                                  <span className="font-medium text-[var(--gray-900)]">
+                                    {acc.companyName || "Perusahaan Portal"}
+                                  </span>
+                                </div>
+                                {acc.parentCompanyName && (
+                                  <p className="text-[11px] text-[var(--gray-500)]">
+                                    Induk: {acc.parentCompanyName}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <p className="font-semibold text-[var(--gray-900)]">
+                              {acc.fullName}
+                            </p>
+                            <p className="font-mono text-[11px] text-[var(--gray-500)]">
+                              {acc.email}
+                            </p>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[11px] text-[var(--gray-700)] whitespace-nowrap">
+                            {acc.role}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <p className="font-mono text-[11px] font-semibold text-[var(--gray-800)]">
+                              {acc.transport}
+                            </p>
+                            {acc.currentPath && (
+                              <p className="font-mono text-[11px] text-[var(--gray-500)]">
+                                {acc.currentPath}
+                              </p>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                            <p className="text-[var(--gray-900)]">
+                              {formatDateTimeWib(acc.lastSeenAt)}
+                            </p>
+                            <p className="text-[10px] text-[var(--gray-500)]">
+                              {acc.isOnline
+                                ? `Mulai: ${formatDateTimeWib(acc.connectedAt)}`
+                                : acc.disconnectedAt
+                                  ? `Putus: ${formatDateTimeWib(acc.disconnectedAt)}`
+                                  : ""}
+                            </p>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Tabel Log Realtime Online / Offline / Aktivitas Akun */}
+            <div className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white shadow-[var(--shadow-sm)]">
+              <div className="border-b border-[var(--gray-200)] px-5 py-3.5">
+                <h2 className="text-sm font-semibold text-[var(--gray-900)]">
+                  Log Riwayat Online &amp; Aktivitas Akun Realtime ({filteredPresenceLogs.length})
+                </h2>
+                <p className="text-xs text-[var(--gray-500)]">
+                  Mencatat login, koneksi SSE, verifikasi MFA, heartbeat portal,
+                  pengiriman webhook, hingga logout/putus koneksi secara langsung.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead className="border-b border-[var(--gray-200)] bg-[var(--gray-50)] font-semibold uppercase text-[var(--gray-500)]">
+                    <tr>
+                      <th className="px-4 py-2.5">Waktu (WIB)</th>
+                      <th className="px-4 py-2.5">Event</th>
+                      <th className="px-4 py-2.5">Sumber / Perusahaan</th>
+                      <th className="px-4 py-2.5">Akun</th>
+                      <th className="px-4 py-2.5">Transpor</th>
+                      <th className="px-4 py-2.5">Detail Aktivitas</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--gray-200)]">
+                    {filteredPresenceLogs.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="px-4 py-8 text-center text-[var(--gray-500)]"
+                        >
+                          Belum ada log event online/offline akun tercatat pada sesi ini.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredPresenceLogs.map((entry) => (
+                        <tr key={entry.id} className="hover:bg-[var(--gray-50)]">
+                          <td className="px-4 py-2.5 whitespace-nowrap tabular-nums">
+                            {formatDateTimeWib(entry.at)}
+                          </td>
+                          <td className="px-4 py-2.5 whitespace-nowrap">
+                            <span
+                              className={`inline-flex rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                                entry.event === "ONLINE"
+                                  ? "bg-[#E7F6EC] text-[#0F7B3F]"
+                                  : entry.event === "AKTIVITAS"
+                                    ? "bg-[#E3EEFB] text-[#0B4A9E]"
+                                    : "bg-[#FDE8E7] text-[#B42318]"
+                              }`}
+                            >
+                              {entry.event}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5">
+                            {entry.accountType === "internal" ? (
+                              <span className="font-medium text-[#0B4A9E]">
+                                Internal BKI
+                              </span>
+                            ) : (
+                              <div>
+                                <span className="font-medium text-[var(--gray-900)]">
+                                  {entry.parentCompanyName
+                                    ? `Portal Anak · ${entry.companyName || "-"}`
+                                    : `Portal Pusat · ${entry.companyName || "-"}`}
+                                </span>
+                                {entry.parentCompanyName && (
+                                  <p className="text-[11px] text-[var(--gray-500)]">
+                                    Induk: {entry.parentCompanyName}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <p className="font-medium text-[var(--gray-900)]">
+                              {entry.fullName}{" "}
+                              <span className="font-mono text-[10px] text-[var(--gray-500)]">
+                                ({entry.role})
+                              </span>
+                            </p>
+                            <p className="font-mono text-[11px] text-[var(--gray-500)]">
+                              {entry.email}
+                            </p>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[11px] whitespace-nowrap">
+                            {entry.transport}
+                          </td>
+                          <td className="px-4 py-2.5 text-[var(--gray-700)]">
+                            {entry.detail}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ) : devTab === "internal" ? (
           <div className="space-y-5">
             {userStats && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -1355,6 +1977,9 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
                   Dokumen: GET {origin}/api/portal-sync/documents/[id]
                 </p>
                 <p className="font-mono text-[var(--gray-700)] break-all">
+                  Online Presence: POST {origin}/api/portal-sync/presence
+                </p>
+                <p className="font-mono text-[var(--gray-700)] break-all">
                   Webhook Masuk: POST {origin}/api/portal-sync/webhook
                 </p>
                 <p className="text-[10px] text-[var(--gray-500)] pt-0.5">
@@ -1390,20 +2015,21 @@ const mfaCheck = await res.json(); // { ok: true, verified: true, method: "totp"
                 </Button>
               </div>
 
-              <div className="flex gap-1 border-b border-[var(--gray-200)] text-xs">
+              <div className="flex gap-1 border-b border-[var(--gray-200)] text-xs overflow-x-auto">
                 {(
                   [
                     ["env", ".env.local"],
                     ["sse", "SSE Client"],
                     ["webhook", "Webhook Route"],
                     ["mfa", "MFA & Induk-Anak"],
+                    ["presence", "Online Presence"],
                   ] as const
                 ).map(([k, label]) => (
                   <button
                     key={k}
                     type="button"
                     onClick={() => setSnippetTab(k)}
-                    className={`border-b-2 px-3 py-2 font-medium cursor-pointer ${
+                    className={`border-b-2 px-3 py-2 font-medium whitespace-nowrap cursor-pointer ${
                       snippetTab === k
                         ? "border-[var(--primary)] text-[var(--primary)]"
                         : "border-transparent text-[var(--gray-500)] hover:text-[var(--gray-900)]"

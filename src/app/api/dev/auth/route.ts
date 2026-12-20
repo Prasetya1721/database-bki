@@ -11,6 +11,10 @@ import {
   isUsingDefaultDevKey,
   verifyDeveloperKey,
 } from "@/lib/server/dev-auth";
+import {
+  disconnectOnlineAccount,
+  touchOnlineAccount,
+} from "@/lib/server/presence";
 import { clearSessionCookie, createSessionCookie } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +44,12 @@ export async function POST(req: Request) {
     if (action === "logout") {
       await clearDevSessionCookie();
       await clearSessionCookie();
+      disconnectOnlineAccount({
+        accountType: "internal",
+        userId: DEV_STAFF_ID,
+        forceOffline: true,
+        reason: "Keluar dari Developer Console (/dev)",
+      });
       return NextResponse.json({ ok: true, authenticated: false });
     }
 
@@ -52,6 +62,17 @@ export async function POST(req: Request) {
       }
       await createDevSessionCookie();
       await createSessionCookie(DEV_STAFF_ID, true);
+      touchOnlineAccount({
+        accountType: "internal",
+        userId: DEV_STAFF_ID,
+        fullName: info.full_name,
+        email: info.email,
+        role: info.role,
+        transport: "SESSION",
+        currentPath: "/dev",
+        logEvent: "ONLINE",
+        logDetail: "Masuk Dev Console (Demo Developer)",
+      });
       return NextResponse.json({
         ok: true,
         authenticated: true,
@@ -86,6 +107,17 @@ export async function POST(req: Request) {
 
     await createDevSessionCookie();
     await createSessionCookie(DEV_STAFF_ID, true);
+    touchOnlineAccount({
+      accountType: "internal",
+      userId: DEV_STAFF_ID,
+      fullName: info.full_name,
+      email: info.email,
+      role: info.role,
+      transport: "SESSION",
+      currentPath: "/dev",
+      logEvent: "ONLINE",
+      logDetail: "Masuk Developer Console (/dev)",
+    });
     return NextResponse.json({
       ok: true,
       authenticated: true,

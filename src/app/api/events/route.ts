@@ -1,4 +1,8 @@
 import { subscribeRealtime } from "@/lib/server/events";
+import {
+  disconnectOnlineAccount,
+  touchOnlineAccount,
+} from "@/lib/server/presence";
 import { getSessionStaff } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
@@ -33,9 +37,28 @@ export async function GET() {
         }
       });
 
+      touchOnlineAccount({
+        accountType: "internal",
+        userId: user.id,
+        fullName: user.full_name,
+        email: user.email,
+        role: user.role,
+        transport: "SSE",
+        connectionDelta: 1,
+        logDetail: "Terhubung ke stream realtime internal",
+      });
+
       const keepalive = setInterval(() => {
         try {
           controller.enqueue(encoder.encode(`: ping\n\n`));
+          touchOnlineAccount({
+            accountType: "internal",
+            userId: user.id,
+            fullName: user.full_name,
+            email: user.email,
+            role: user.role,
+            transport: "SSE",
+          });
         } catch {
           clearInterval(keepalive);
         }
@@ -44,6 +67,11 @@ export async function GET() {
       cleanup = () => {
         clearInterval(keepalive);
         unsubscribe();
+        disconnectOnlineAccount({
+          accountType: "internal",
+          userId: user.id,
+          connectionDelta: -1,
+        });
       };
     },
     cancel() {

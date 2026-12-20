@@ -17,11 +17,67 @@ import {
   verifyPortalAuth,
 } from "@/lib/server/portal-bridge";
 import {
+  resolvePortalIdentityFromDb,
+  touchOnlineAccount,
+} from "@/lib/server/presence";
+import {
   CertificateDocument,
   DocCategory,
   Submission,
   SubmissionType,
 } from "@/lib/types";
+
+function trackWebhookPortalPresence(
+  curDb: Parameters<typeof resolvePortalIdentityFromDb>[0],
+  payload: Record<string, unknown>,
+  detail: string
+) {
+  const actor =
+    (payload.actor as Record<string, unknown> | undefined) ?? payload;
+  const portalUserId = actor.portal_user_id
+    ? String(actor.portal_user_id).trim()
+    : payload.portal_user_id
+      ? String(payload.portal_user_id).trim()
+      : null;
+  const email = actor.email
+    ? String(actor.email).trim()
+    : payload.submitted_by_email
+      ? String(payload.submitted_by_email).trim()
+      : null;
+  const companyId = payload.company_id ? String(payload.company_id).trim() : null;
+  const fullName = actor.full_name
+    ? String(actor.full_name).trim()
+    : payload.submitted_by_name
+      ? String(payload.submitted_by_name).trim()
+      : null;
+  const currentPath = payload.current_path
+    ? String(payload.current_path).trim()
+    : "/portal";
+
+  const identity = resolvePortalIdentityFromDb(curDb, {
+    portalUserId,
+    email,
+    companyId,
+    fullName,
+  });
+  if (!identity) return;
+
+  touchOnlineAccount({
+    accountType: "portal",
+    userId: identity.userId,
+    fullName: identity.fullName,
+    email: identity.email,
+    role: identity.role,
+    companyId: identity.companyId,
+    companyName: identity.companyName,
+    parentCompanyId: identity.parentCompanyId,
+    parentCompanyName: identity.parentCompanyName,
+    transport: "PORTAL_WEBHOOK",
+    currentPath,
+    logEvent: "AKTIVITAS",
+    logDetail: detail,
+  });
+}
 
 export const dynamic = "force-dynamic";
 
@@ -110,6 +166,11 @@ export async function POST(req: Request) {
   const eventType = String(body.event || body.type || "ping");
 
   if (eventType === "ping" || body.ping === true) {
+    trackWebhookPortalPresence(
+      db,
+      (body.data as Record<string, unknown>) ?? body,
+      "Ping koneksi Portal Customer ke Bridge Webhook"
+    );
     recordPortalSyncLog({
       direction: "PORTAL_TO_DB",
       transport: "WEBHOOK",
@@ -272,6 +333,12 @@ export async function POST(req: Request) {
           action: "INSERT",
           summary: "Pengajuan baru masuk dari Web Portal",
         }
+      );
+
+      trackWebhookPortalPresence(
+        db,
+        { ...payload, company_id: created.company_id },
+        `Mengajukan permohonan Portal ${created.number}`
       );
 
       recordPortalSyncLog({
@@ -552,6 +619,15 @@ export async function POST(req: Request) {
         }
       );
 
+      trackWebhookPortalPresence(
+        db,
+        {
+          ...((body.data ?? body) as Record<string, unknown>),
+          company_id: updated.order.company_id,
+        },
+        `Mengirim PO ${poNumber} untuk ${updated.order.number}`
+      );
+
       recordPortalSyncLog({
         direction: "PORTAL_TO_DB",
         transport: "WEBHOOK",
@@ -687,6 +763,15 @@ export async function POST(req: Request) {
         }
       );
 
+      trackWebhookPortalPresence(
+        db,
+        {
+          ...((body.data ?? body) as Record<string, unknown>),
+          company_id: doc.company_id,
+        },
+        `Mengunggah dokumen "${fileName}" dari Portal Customer`
+      );
+
       recordPortalSyncLog({
         direction: "PORTAL_TO_DB",
         transport: "WEBHOOK",
@@ -713,6 +798,11 @@ export async function POST(req: Request) {
   }
 
   if (eventType === "sync.request") {
+    trackWebhookPortalPresence(
+      db,
+      (body.data as Record<string, unknown>) ?? body,
+      "Memicu sync refresh realtime dari Portal Customer"
+    );
     broadcastRealtime({
       entity: "system",
       action: "SYNC",

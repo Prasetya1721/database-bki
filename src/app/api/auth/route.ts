@@ -16,6 +16,10 @@ import {
   requiresMfa,
   sanitizeStaff,
 } from "@/lib/server/session";
+import {
+  disconnectOnlineAccount,
+  touchOnlineAccount,
+} from "@/lib/server/presence";
 import { consumeBackupCode, verifyTotpCode } from "@/lib/server/totp";
 
 export async function GET() {
@@ -32,8 +36,17 @@ export async function POST(req: Request) {
     const { action } = body as { action?: string };
 
     if (action === "logout") {
+      const current = await getSessionStaff();
       await clearSessionCookie();
       await clearDevSessionCookie();
+      if (current) {
+        disconnectOnlineAccount({
+          accountType: "internal",
+          userId: current.id,
+          forceOffline: true,
+          reason: "Logout dari aplikasi internal",
+        });
+      }
       return NextResponse.json({ ok: true });
     }
 
@@ -53,6 +66,16 @@ export async function POST(req: Request) {
         );
       }
       await createSessionCookie(staff.id, true);
+      touchOnlineAccount({
+        accountType: "internal",
+        userId: staff.id,
+        fullName: staff.full_name,
+        email: staff.email,
+        role: staff.role,
+        transport: "SESSION",
+        logEvent: "ONLINE",
+        logDetail: "Masuk via Switch Akun Demo",
+      });
       return NextResponse.json({ user: { ...sanitizeStaff(staff), mfaVerified: true } });
     }
 
@@ -119,6 +142,16 @@ export async function POST(req: Request) {
       }
 
       await createSessionCookie(staff.id, true);
+      touchOnlineAccount({
+        accountType: "internal",
+        userId: staff.id,
+        fullName: staff.full_name,
+        email: staff.email,
+        role: staff.role,
+        transport: "SESSION",
+        logEvent: "ONLINE",
+        logDetail: "Login berhasil (MFA terverifikasi)",
+      });
       return NextResponse.json({
         user: { ...sanitizeStaff(staff), mfaVerified: true },
       });
@@ -143,8 +176,20 @@ export async function POST(req: Request) {
       }
       await createDevSessionCookie();
       await createSessionCookie(DEV_STAFF_ID, true);
+      const devUser = getVirtualDeveloperStaff();
+      touchOnlineAccount({
+        accountType: "internal",
+        userId: devUser.id,
+        fullName: devUser.full_name,
+        email: devUser.email,
+        role: devUser.role,
+        transport: "SESSION",
+        currentPath: "/dev",
+        logEvent: "ONLINE",
+        logDetail: "Login akun khusus Developer",
+      });
       return NextResponse.json({
-        user: getVirtualDeveloperStaff(),
+        user: devUser,
         isDeveloper: true,
       });
     }
@@ -183,6 +228,16 @@ export async function POST(req: Request) {
     }
 
     await createSessionCookie(staff.id, true);
+    touchOnlineAccount({
+      accountType: "internal",
+      userId: staff.id,
+      fullName: staff.full_name,
+      email: staff.email,
+      role: staff.role,
+      transport: "SESSION",
+      logEvent: "ONLINE",
+      logDetail: "Login email & kata sandi",
+    });
     return NextResponse.json({
       user: { ...sanitizeStaff(staff), mfaVerified: true },
     });

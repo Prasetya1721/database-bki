@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { hasPermission } from "@/lib/rbac";
 import { readDb } from "@/lib/server/db";
+import { touchOnlineAccount } from "@/lib/server/presence";
 import {
   getSessionStaff,
   sanitizePortalUser,
@@ -16,6 +17,14 @@ export async function GET() {
   }
 
   const db = await readDb();
+  touchOnlineAccount({
+    accountType: "internal",
+    userId: user.id,
+    fullName: user.full_name,
+    email: user.email,
+    role: user.role,
+    transport: "SESSION",
+  });
 
   return NextResponse.json({
     currentUser: user,

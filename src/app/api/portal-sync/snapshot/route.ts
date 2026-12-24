@@ -112,7 +112,21 @@ export async function GET(req: Request) {
       ? db.reminders.filter((r) => r.channel === "INAPP")
       : [],
     portal_users: entities.has("portal_users")
-      ? filterByCompanyAndSince(db.portal_users).map(sanitizePortalUser)
+      ? filterByCompanyAndSince(db.portal_users).map((pu) => {
+          const safe = sanitizePortalUser(pu);
+          const co = activeCompanies.find((c) => c.id === safe.company_id);
+          const parentId =
+            safe.parent_company_id ?? co?.parent_company_id ?? null;
+          return {
+            ...safe,
+            parent_company_id: parentId,
+            access_scope:
+              safe.access_scope ??
+              (parentId ? "perusahaan_saja" : "induk_dan_anak"),
+            controlled_by_parent:
+              safe.controlled_by_parent ?? Boolean(parentId),
+          };
+        })
       : [],
     portal_invitations: entities.has("portal_users")
       ? db.portal_invitations.filter(

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getDeveloperSession, isUsingDefaultDevKey } from "@/lib/server/dev-auth";
-import { appendAudit, mutateDb, readDb } from "@/lib/server/db";
+import { appendAudit, getActiveDatabaseEngine, mutateDb, readDb } from "@/lib/server/db";
 import { broadcastRealtime, getRealtimeStats } from "@/lib/server/events";
 import {
   ALL_SYNC_ENTITIES,
@@ -49,6 +49,7 @@ export async function GET() {
 
   return NextResponse.json({
     config: sanitizeDevConfigForClient(cfg),
+    databaseEngine: getActiveDatabaseEngine(),
     stats: {
       ...getRealtimeStats(),
       lastSync: getLastSyncTelemetry(),

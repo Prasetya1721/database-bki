@@ -55,7 +55,7 @@ export function defaultDevPortalConfig(portalBaseUrl?: string): DevPortalConfig 
   const base =
     portalBaseUrl?.trim() ||
     process.env.NEXT_PUBLIC_PORTAL_URL ||
-    "https://portal.bkikomersil-ptk.id";
+    "https://portal-komersil.vercel.app";
   const cleanBase = base.replace(/\/+$/, "");
 
   return {
@@ -64,7 +64,14 @@ export function defaultDevPortalConfig(portalBaseUrl?: string): DevPortalConfig 
     portal_base_url: cleanBase,
     portal_webhook_url: cleanBase ? `${cleanBase}/api/sync/webhook` : "",
     shared_sync_secret: generateSyncSecret(),
-    cors_allowed_origins: [cleanBase, "http://localhost:3001"].filter(Boolean),
+    cors_allowed_origins: Array.from(
+      new Set([
+        cleanBase,
+        "https://portal-komersil.vercel.app",
+        "https://portal.bkikomersil-ptk.id",
+        "http://localhost:3001",
+      ].filter(Boolean))
+    ),
     supabase_url: process.env.NEXT_PUBLIC_SUPABASE_URL || "",
     supabase_anon_key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
     supabase_service_role_key: process.env.SUPABASE_SERVICE_ROLE_KEY || "",

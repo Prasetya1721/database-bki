@@ -148,6 +148,24 @@ export async function PATCH(
         next.version = existing.version + 1;
 
         db.companies[idx] = next;
+
+        // Sinkronkan relasi induk-anak pada seluruh akun portal perusahaan ini
+        if (before.parent_company_id !== next.parent_company_id) {
+          for (const pu of db.portal_users) {
+            if (pu.company_id === id) {
+              pu.parent_company_id = next.parent_company_id ?? null;
+              pu.controlled_by_parent = Boolean(next.parent_company_id);
+              if (next.parent_company_id && pu.access_scope === "induk_dan_anak") {
+                pu.access_scope = "perusahaan_saja";
+              } else if (!next.parent_company_id && !pu.access_scope) {
+                pu.access_scope = "induk_dan_anak";
+              }
+              pu.updated_at = next.updated_at;
+              pu.version += 1;
+            }
+          }
+        }
+
         appendAudit(db, user, "UPDATE", "companies", id, before, next);
         return next;
       },
@@ -233,6 +251,14 @@ export async function DELETE(
             child.updated_at = now;
             child.updated_by = user.id;
             child.version += 1;
+            for (const pu of db.portal_users) {
+              if (pu.company_id === child.id) {
+                pu.parent_company_id = null;
+                pu.controlled_by_parent = false;
+                pu.updated_at = now;
+                pu.version += 1;
+              }
+            }
             appendAudit(db, user, "UPDATE", "companies", child.id, childBefore, child);
           }
         }

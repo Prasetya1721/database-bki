@@ -7,6 +7,7 @@ import {
   notifyPortalCompany,
   syncCertificateStatus,
 } from "@/lib/server/db";
+import { broadcastRealtime } from "@/lib/server/events";
 import { getSessionStaff } from "@/lib/server/session";
 import {
   OrderStatus,
@@ -208,6 +209,14 @@ export async function POST(req: Request) {
         summary: "Permintaan layanan baru dicatat",
       }
     );
+    if (result.order) {
+      broadcastRealtime({
+        entity: "orders",
+        action: "INSERT",
+        entityId: result.order.id,
+        summary: `Order ${result.order.number} dibuat`,
+      });
+    }
     return NextResponse.json(result, { status: 201 });
   } catch (err) {
     return NextResponse.json(
@@ -568,6 +577,15 @@ export async function PATCH(req: Request) {
         action: "UPDATE",
       }
     );
+
+    if (kind === "submission" && result && "order" in result && result.order) {
+      broadcastRealtime({
+        entity: "orders",
+        action: "INSERT",
+        entityId: result.order.id,
+        summary: `Order ${result.order.number} dibuat dari pengajuan`,
+      });
+    }
 
     return NextResponse.json(result);
   } catch (err) {

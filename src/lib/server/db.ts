@@ -25,6 +25,22 @@ import {
   dispatchPortalWebhookIfEnabled,
   ensureDevPortalConfig,
 } from "./portal-bridge";
+import {
+  isMysqlConfigured,
+  mutateMysqlDb,
+  readMysqlDb,
+} from "./mysql-driver";
+import {
+  isSupabaseConfigured,
+  mutateSupabaseDb,
+  readSupabaseDb,
+} from "./supabase-driver";
+
+export function getActiveDatabaseEngine(): "mysql" | "supabase" | "local_json" {
+  if (isMysqlConfigured()) return "mysql";
+  if (isSupabaseConfigured()) return "supabase";
+  return "local_json";
+}
 
 const IS_SERVERLESS = Boolean(
   process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
@@ -47,6 +63,12 @@ async function ensureDirs() {
 }
 
 export async function readDb(): Promise<CertTrackDatabase> {
+  if (isMysqlConfigured()) {
+    return readMysqlDb();
+  }
+  if (isSupabaseConfigured()) {
+    return readSupabaseDb();
+  }
   if (IS_SERVERLESS && globalForDb.__certtrackDb) {
     ensureDevPortalConfig(globalForDb.__certtrackDb);
     return globalForDb.__certtrackDb;
@@ -77,14 +99,28 @@ export async function mutateDb<T>(
   }
 ): Promise<T> {
   const task = writeQueue.then(async () => {
-    const db = await readDb();
-    const result = await mutator(db);
-    if (IS_SERVERLESS) {
-      globalForDb.__certtrackDb = db;
+    let result: T;
+    let db: CertTrackDatabase;
+
+    if (isMysqlConfigured()) {
+      const mysqlRes = await mutateMysqlDb(mutator);
+      result = mysqlRes.result;
+      db = mysqlRes.db;
+    } else if (isSupabaseConfigured()) {
+      const sbRes = await mutateSupabaseDb(mutator);
+      result = sbRes.result;
+      db = sbRes.db;
+    } else {
+      db = await readDb();
+      result = await mutator(db);
+      if (IS_SERVERLESS) {
+        globalForDb.__certtrackDb = db;
+      }
+      const tmpPath = `${DB_FILE}.${crypto.randomUUID()}.tmp`;
+      await fs.writeFile(tmpPath, JSON.stringify(db, null, 2), "utf8");
+      await fs.rename(tmpPath, DB_FILE);
     }
-    const tmpPath = `${DB_FILE}.${crypto.randomUUID()}.tmp`;
-    await fs.writeFile(tmpPath, JSON.stringify(db, null, 2), "utf8");
-    await fs.rename(tmpPath, DB_FILE);
+
     if (broadcast) {
       const emitted = broadcastRealtime(broadcast);
       const portalCfg = ensureDevPortalConfig(db);

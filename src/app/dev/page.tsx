@@ -182,6 +182,9 @@ export default function DeveloperConsolePage() {
   const [syncing, setSyncing] = useState(false);
 
   const [config, setConfig] = useState<DevConfigView | null>(null);
+  const [databaseEngine, setDatabaseEngine] = useState<
+    "mysql" | "supabase" | "local_json" | null
+  >(null);
   const [stats, setStats] = useState<BridgeStats | null>(null);
   const [userStats, setUserStats] = useState<UserTelemetryStats | null>(null);
   const [logs, setLogs] = useState<PortalSyncLog[]>([]);
@@ -268,6 +271,7 @@ export default function DeveloperConsolePage() {
       if (!res.ok) throw new Error("Gagal memuat konfigurasi bridge.");
       const json = await res.json();
       applyConfigToForm(json.config);
+      setDatabaseEngine(json.databaseEngine ?? null);
       setStats(json.stats);
       setUserStats(json.userStats ?? null);
       setLogs(json.logs ?? []);
@@ -883,6 +887,16 @@ async function reportPortalPresence(
                   />
                   {enabled ? "Bridge Aktif" : "Bridge Nonaktif"}
                 </span>
+                {databaseEngine && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 font-mono text-[11px] font-medium text-white/90">
+                    <Database className="h-3 w-3 text-[#38BDF8]" />
+                    {databaseEngine === "mysql"
+                      ? "Hostinger MySQL"
+                      : databaseEngine === "supabase"
+                        ? "Supabase PostgreSQL"
+                        : "Lokal JSON"}
+                  </span>
+                )}
               </div>
               <p className="text-xs text-white/75">
                 Pengaturan Koneksi Realtime Web Portal ↔ Web Database ·{" "}
@@ -1975,6 +1989,9 @@ async function reportPortalPresence(
                 </p>
                 <p className="font-mono text-[var(--gray-700)] break-all">
                   Dokumen: GET {origin}/api/portal-sync/documents/[id]
+                </p>
+                <p className="font-mono text-[var(--gray-700)] break-all">
+                  Login Portal: POST {origin}/api/portal-sync/authenticate
                 </p>
                 <p className="font-mono text-[var(--gray-700)] break-all">
                   Online Presence: POST {origin}/api/portal-sync/presence

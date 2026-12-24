@@ -124,7 +124,14 @@ export async function mutateDb<T>(
     if (broadcast) {
       const emitted = broadcastRealtime(broadcast);
       const portalCfg = ensureDevPortalConfig(db);
-      void dispatchPortalWebhookIfEnabled(portalCfg, emitted);
+      if (IS_SERVERLESS) {
+        await Promise.race([
+          dispatchPortalWebhookIfEnabled(portalCfg, emitted),
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ]);
+      } else {
+        void dispatchPortalWebhookIfEnabled(portalCfg, emitted);
+      }
     }
     return result;
   });

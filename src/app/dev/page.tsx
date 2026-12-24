@@ -1606,7 +1606,15 @@ async function reportPortalPresence(
               <span>Webhook Terakhir</span>
               <Activity className="h-4 w-4 text-[#18A3C9]" />
             </div>
-            <p className="mt-1.5 text-lg font-semibold text-[var(--gray-900)] tabular-nums">
+            <p
+              className={`mt-1.5 text-lg font-semibold tabular-nums ${
+                stats?.lastSync.status === "FAILED"
+                  ? "text-[#B42318]"
+                  : stats?.lastSync.status === "OK"
+                    ? "text-[#0F7B3F]"
+                    : "text-[var(--gray-900)]"
+              }`}
+            >
               {stats?.lastSync.status
                 ? `${stats.lastSync.status}${
                     stats.lastSync.latency_ms !== null
@@ -1620,6 +1628,14 @@ async function reportPortalPresence(
                 ? formatDateTimeWib(stats.lastSync.at)
                 : "Menunggu mutasi / ping pertama"}
             </p>
+            {stats?.lastSync.status === "FAILED" && stats.lastSync.error && (
+              <p
+                className="mt-1 line-clamp-2 text-[11px] font-medium text-[#B42318]"
+                title={stats.lastSync.error}
+              >
+                {stats.lastSync.error}
+              </p>
+            )}
           </div>
 
           <div className="rounded-[var(--radius-lg)] border border-[var(--gray-200)] bg-white p-4 shadow-[var(--shadow-sm)]">

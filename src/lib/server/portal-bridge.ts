@@ -63,7 +63,8 @@ export function defaultDevPortalConfig(portalBaseUrl?: string): DevPortalConfig 
     mode: "webhook_sse",
     portal_base_url: cleanBase,
     portal_webhook_url: cleanBase ? `${cleanBase}/api/sync/webhook` : "",
-    shared_sync_secret: generateSyncSecret(),
+    shared_sync_secret:
+      process.env.BKI_SYNC_SECRET?.trim() || generateSyncSecret(),
     cors_allowed_origins: Array.from(
       new Set([
         cleanBase,
@@ -215,24 +216,31 @@ export function verifyPortalAuth(
   rawBody?: string,
   querySecret?: string | null
 ): boolean {
-  const expected = cfg.shared_sync_secret?.trim();
-  if (!expected) return false;
+  const candidates = Array.from(
+    new Set(
+      [cfg.shared_sync_secret?.trim(), process.env.BKI_SYNC_SECRET?.trim()].filter(
+        (v): v is string => Boolean(v)
+      )
+    )
+  );
+  if (candidates.length === 0) return false;
 
   const headerSecret = req.headers.get("x-bki-sync-secret")?.trim();
-  if (headerSecret && safeEqualString(headerSecret, expected)) return true;
-
   const authHeader = req.headers.get("authorization")?.trim();
-  if (authHeader?.toLowerCase().startsWith("bearer ")) {
-    const token = authHeader.slice(7).trim();
-    if (token && safeEqualString(token, expected)) return true;
-  }
-
-  if (querySecret && safeEqualString(querySecret.trim(), expected)) return true;
-
+  const bearerToken = authHeader?.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
   const signature = req.headers.get("x-bki-signature")?.trim();
-  if (signature && rawBody !== undefined) {
-    const expectedSig = signPortalPayload(expected, rawBody);
-    if (safeEqualString(signature, expectedSig)) return true;
+  const qSecret = querySecret?.trim() || "";
+
+  for (const expected of candidates) {
+    if (headerSecret && safeEqualString(headerSecret, expected)) return true;
+    if (bearerToken && safeEqualString(bearerToken, expected)) return true;
+    if (qSecret && safeEqualString(qSecret, expected)) return true;
+    if (signature && rawBody !== undefined) {
+      const expectedSig = signPortalPayload(expected, rawBody);
+      if (safeEqualString(signature, expectedSig)) return true;
+    }
   }
 
   return false;
@@ -280,6 +288,21 @@ function safeOrigin(urlOrOrigin: string): string {
   }
 }
 
+async function extractHttpErrorDetail(res: Response): Promise<string> {
+  try {
+    const raw = await res.text();
+    if (!raw) return res.statusText || "";
+    try {
+      const parsed = JSON.parse(raw) as { error?: string; message?: string };
+      return parsed.error || parsed.message || raw.slice(0, 140);
+    } catch {
+      return raw.slice(0, 140);
+    }
+  } catch {
+    return res.statusText || "";
+  }
+}
+
 export async function dispatchPortalWebhookIfEnabled(
   cfg: DevPortalConfig,
   event: RealtimeEvent
@@ -305,7 +328,12 @@ export async function dispatchPortalWebhookIfEnabled(
     source: "certtrack-db",
   });
 
-  const maxAttempts = Math.max(1, Math.min(5, cfg.retry_max_attempts || 3));
+  const isServerless = Boolean(
+    process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME
+  );
+  const maxAttempts = isServerless
+    ? Math.min(2, Math.max(1, cfg.retry_max_attempts || 2))
+    : Math.max(1, Math.min(5, cfg.retry_max_attempts || 3));
   let lastStatus: number | null = null;
   let lastError = "";
   const started = Date.now();
@@ -321,7 +349,7 @@ export async function dispatchPortalWebhookIfEnabled(
           "X-BKI-Signature": signPortalPayload(cfg.shared_sync_secret, payload),
         },
         body: payload,
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(isServerless ? 2500 : 5000),
       });
       lastStatus = res.status;
       if (res.ok) {
@@ -337,7 +365,8 @@ export async function dispatchPortalWebhookIfEnabled(
         });
         return;
       }
-      lastError = `HTTP ${res.status} ${res.statusText}`;
+      const detail = await extractHttpErrorDetail(res);
+      lastError = `HTTP ${res.status}${detail ? ` (${detail})` : ""}`;
     } catch (err) {
       lastError = err instanceof Error ? err.message : "Koneksi gagal";
     }
@@ -430,9 +459,10 @@ export async function testPortalBridgeConnection(
       });
       const latency = Date.now() - start;
       const ok = res.ok;
+      const detail = ok ? "" : await extractHttpErrorDetail(res);
       const msg = ok
         ? `Webhook handshake sukses (HTTP ${res.status})`
-        : `Webhook menolak/gagal (HTTP ${res.status})`;
+        : `Webhook menolak/gagal (HTTP ${res.status})${detail ? `: ${detail}` : ""}`;
       results.push({
         target: `Webhook Portal (${cfg.portal_webhook_url.trim()})`,
         ok,

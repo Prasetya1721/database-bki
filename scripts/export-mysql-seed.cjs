@@ -60,25 +60,60 @@ function buildInsertStatements(spec, rows) {
 }
 
 const db = createSeedDatabase();
-const cfg = ensureDevPortalConfig(db);
 
-// 1. Tulis .data/certtrack-db.json bersih untuk mode presentasi lokal
+// Pertahankan dev_portal_config lokal yang sudah dikonfigurasi (mis. shared_sync_secret)
 const dataDir = path.join(process.cwd(), ".data");
 fs.mkdirSync(dataDir, { recursive: true });
 fs.mkdirSync(path.join(dataDir, "uploads"), { recursive: true });
 const jsonPath = path.join(dataDir, "certtrack-db.json");
+if (fs.existsSync(jsonPath)) {
+  try {
+    const existing = JSON.parse(fs.readFileSync(jsonPath, "utf8"));
+    if (existing && typeof existing === "object" && existing.dev_portal_config) {
+      db.dev_portal_config = existing.dev_portal_config;
+    }
+  } catch {
+    // Abaikan jika JSON lama rusak
+  }
+}
+
+const cfg = ensureDevPortalConfig(db);
+
+// 1. Tulis .data/certtrack-db.json bersih untuk mode produksi/test minimal
 fs.writeFileSync(jsonPath, JSON.stringify(db, null, 2), "utf8");
 
 // 2. Bangun database/mysql-hostinger-seed.sql siap import ke phpMyAdmin / CLI MySQL
 const lines = [
   "-- ============================================================================",
-  "-- CertTrack BKI Komersil Pontianak — Data Awal & Akun Presentasi (MySQL)",
+  "-- CertTrack BKI Komersil Pontianak — Data Bersih (Super Admin, Dev, & Wilmar Test)",
   `-- Dihasilkan otomatis pada: ${new Date().toISOString()}`,
   "-- Password default seluruh akun Internal BKI & Portal Customer: bki12345",
   "-- ============================================================================",
   "",
   "SET NAMES utf8mb4;",
   "SET FOREIGN_KEY_CHECKS = 0;",
+  "",
+  "-- Bersihkan sisa data demo sebelum mengisi data bersih (dev_portal_config dipertahankan)",
+  "DELETE FROM audit_logs;",
+  "DELETE FROM notifications;",
+  "DELETE FROM order_status_history;",
+  "DELETE FROM orders;",
+  "DELETE FROM submissions;",
+  "DELETE FROM followup_logs;",
+  "DELETE FROM followups;",
+  "DELETE FROM reminders;",
+  "DELETE FROM certificate_documents;",
+  "DELETE FROM certificate_internal_notes;",
+  "DELETE FROM certificates;",
+  "DELETE FROM portal_invitations;",
+  "DELETE FROM portal_users;",
+  "DELETE FROM companies;",
+  "DELETE FROM staff_profiles;",
+  "DELETE FROM certificate_types;",
+  "DELETE FROM reminder_templates;",
+  "DELETE FROM reminder_profiles;",
+  "DELETE FROM app_settings;",
+  "DELETE FROM app_sequences;",
   "",
   ...buildInsertStatements(TABLE_SPECS.staff_profiles, db.staff_profiles),
   ...buildInsertStatements(TABLE_SPECS.companies, db.companies),
@@ -105,7 +140,7 @@ const lines = [
   ...buildInsertStatements(TABLE_SPECS.notifications, db.notifications),
   ...buildInsertStatements(TABLE_SPECS.audit_logs, db.audit_logs),
   `INSERT INTO app_settings (id, send_start, send_end, send_tz, portal_base_url, default_ao_contact) VALUES (1, ${sqlEscape(db.app_settings.reminder_send_window.start)}, ${sqlEscape(db.app_settings.reminder_send_window.end)}, ${sqlEscape(db.app_settings.reminder_send_window.tz)}, ${sqlEscape(db.app_settings.portal_base_url)}, ${sqlEscape(db.app_settings.default_ao_contact)}) ON DUPLICATE KEY UPDATE send_start = VALUES(send_start), send_end = VALUES(send_end), send_tz = VALUES(send_tz), portal_base_url = VALUES(portal_base_url), default_ao_contact = VALUES(default_ao_contact);`,
-  `INSERT INTO dev_portal_config (id, enabled, mode, portal_base_url, portal_webhook_url, shared_sync_secret, cors_allowed_origins, supabase_url, supabase_anon_key, supabase_service_role_key, realtime_channel, sync_entities, heartbeat_interval_ms, retry_max_attempts, updated_at, updated_by) VALUES (1, ${cfg.enabled ? 1 : 0}, ${sqlEscape(cfg.mode)}, ${sqlEscape(cfg.portal_base_url)}, ${sqlEscape(cfg.portal_webhook_url)}, ${sqlEscape(cfg.shared_sync_secret)}, ${sqlEscape(JSON.stringify(cfg.cors_allowed_origins))}, ${sqlEscape(cfg.supabase_url)}, ${sqlEscape(cfg.supabase_anon_key)}, ${sqlEscape(cfg.supabase_service_role_key)}, ${sqlEscape(cfg.realtime_channel)}, ${sqlEscape(JSON.stringify(cfg.sync_entities))}, ${cfg.heartbeat_interval_ms}, ${cfg.retry_max_attempts}, ${sqlEscape(cfg.updated_at)}, ${sqlEscape(cfg.updated_by)}) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled), mode = VALUES(mode), portal_base_url = VALUES(portal_base_url), portal_webhook_url = VALUES(portal_webhook_url), shared_sync_secret = VALUES(shared_sync_secret), cors_allowed_origins = VALUES(cors_allowed_origins), realtime_channel = VALUES(realtime_channel), sync_entities = VALUES(sync_entities), heartbeat_interval_ms = VALUES(heartbeat_interval_ms), retry_max_attempts = VALUES(retry_max_attempts), updated_at = VALUES(updated_at), updated_by = VALUES(updated_by);`,
+  `INSERT IGNORE INTO dev_portal_config (id, enabled, mode, portal_base_url, portal_webhook_url, shared_sync_secret, cors_allowed_origins, supabase_url, supabase_anon_key, supabase_service_role_key, realtime_channel, sync_entities, heartbeat_interval_ms, retry_max_attempts, updated_at, updated_by) VALUES (1, ${cfg.enabled ? 1 : 0}, ${sqlEscape(cfg.mode)}, ${sqlEscape(cfg.portal_base_url)}, ${sqlEscape(cfg.portal_webhook_url)}, ${sqlEscape(cfg.shared_sync_secret)}, ${sqlEscape(JSON.stringify(cfg.cors_allowed_origins))}, ${sqlEscape(cfg.supabase_url)}, ${sqlEscape(cfg.supabase_anon_key)}, ${sqlEscape(cfg.supabase_service_role_key)}, ${sqlEscape(cfg.realtime_channel)}, ${sqlEscape(JSON.stringify(cfg.sync_entities))}, ${cfg.heartbeat_interval_ms}, ${cfg.retry_max_attempts}, ${sqlEscape(cfg.updated_at)}, ${sqlEscape(cfg.updated_by)});`,
   `INSERT INTO app_sequences (id, submission, ord, audit, order_history) VALUES (1, ${db.sequences.submission}, ${db.sequences.order}, ${db.sequences.audit}, ${db.sequences.order_history}) ON DUPLICATE KEY UPDATE submission = VALUES(submission), ord = VALUES(ord), audit = VALUES(audit), order_history = VALUES(order_history);`,
   "",
   "SET FOREIGN_KEY_CHECKS = 1;",
@@ -148,10 +183,32 @@ function buildPgInserts(table, idCol, cols, rows, mapObj) {
 
 const pgLines = [
   "-- ============================================================================",
-  "-- CertTrack BKI Komersil Pontianak — Data Demo & Presentasi (Supabase Postgres)",
+  "-- CertTrack BKI Komersil Pontianak — Data Bersih (Supabase Postgres)",
   `-- Dihasilkan otomatis pada: ${new Date().toISOString()}`,
   "-- Password default seluruh akun Internal BKI & Portal Customer: bki12345",
   "-- ============================================================================",
+  "",
+  "-- Bersihkan sisa data demo sebelum mengisi data bersih (dev_portal_config dipertahankan)",
+  "DELETE FROM public.audit_logs;",
+  "DELETE FROM public.notifications;",
+  "DELETE FROM public.order_status_history;",
+  "DELETE FROM public.orders;",
+  "DELETE FROM public.submissions;",
+  "DELETE FROM public.followup_logs;",
+  "DELETE FROM public.followups;",
+  "DELETE FROM public.reminders;",
+  "DELETE FROM public.certificate_documents;",
+  "DELETE FROM public.certificate_internal_notes;",
+  "DELETE FROM public.certificates;",
+  "DELETE FROM public.portal_invitations;",
+  "DELETE FROM public.portal_users;",
+  "DELETE FROM public.companies;",
+  "DELETE FROM public.staff_profiles;",
+  "DELETE FROM public.certificate_types;",
+  "DELETE FROM public.reminder_templates;",
+  "DELETE FROM public.reminder_profiles;",
+  "DELETE FROM public.app_settings;",
+  "DELETE FROM public.app_sequences;",
   "",
   ...buildPgInserts(
     "staff_profiles",
@@ -558,7 +615,7 @@ const pgLines = [
     ]
   ),
   `INSERT INTO public.app_settings (id, send_start, send_end, send_tz, portal_base_url, default_ao_contact) VALUES (1, ${pgLiteral(db.app_settings.reminder_send_window.start)}, ${pgLiteral(db.app_settings.reminder_send_window.end)}, ${pgLiteral(db.app_settings.reminder_send_window.tz)}, ${pgLiteral(db.app_settings.portal_base_url)}, ${pgLiteral(db.app_settings.default_ao_contact)}) ON CONFLICT (id) DO UPDATE SET send_start = EXCLUDED.send_start, send_end = EXCLUDED.send_end, send_tz = EXCLUDED.send_tz, portal_base_url = EXCLUDED.portal_base_url, default_ao_contact = EXCLUDED.default_ao_contact;`,
-  `INSERT INTO public.dev_portal_config (id, enabled, mode, portal_base_url, portal_webhook_url, shared_sync_secret, cors_allowed_origins, supabase_url, supabase_anon_key, supabase_service_role_key, realtime_channel, sync_entities, heartbeat_interval_ms, retry_max_attempts, updated_at, updated_by) VALUES (1, ${pgLiteral(Boolean(cfg.enabled))}, ${pgLiteral(cfg.mode)}, ${pgLiteral(cfg.portal_base_url)}, ${pgLiteral(cfg.portal_webhook_url)}, ${pgLiteral(cfg.shared_sync_secret)}, ${pgJsonLiteral(cfg.cors_allowed_origins)}, ${pgLiteral(cfg.supabase_url)}, ${pgLiteral(cfg.supabase_anon_key)}, ${pgLiteral(cfg.supabase_service_role_key)}, ${pgLiteral(cfg.realtime_channel)}, ${pgJsonLiteral(cfg.sync_entities)}, ${cfg.heartbeat_interval_ms}, ${cfg.retry_max_attempts}, ${pgLiteral(cfg.updated_at)}, ${pgLiteral(cfg.updated_by)}) ON CONFLICT (id) DO UPDATE SET enabled = EXCLUDED.enabled, mode = EXCLUDED.mode, portal_base_url = EXCLUDED.portal_base_url, portal_webhook_url = EXCLUDED.portal_webhook_url, shared_sync_secret = EXCLUDED.shared_sync_secret, cors_allowed_origins = EXCLUDED.cors_allowed_origins, realtime_channel = EXCLUDED.realtime_channel, sync_entities = EXCLUDED.sync_entities, heartbeat_interval_ms = EXCLUDED.heartbeat_interval_ms, retry_max_attempts = EXCLUDED.retry_max_attempts, updated_at = EXCLUDED.updated_at, updated_by = EXCLUDED.updated_by;`,
+  `INSERT INTO public.dev_portal_config (id, enabled, mode, portal_base_url, portal_webhook_url, shared_sync_secret, cors_allowed_origins, supabase_url, supabase_anon_key, supabase_service_role_key, realtime_channel, sync_entities, heartbeat_interval_ms, retry_max_attempts, updated_at, updated_by) VALUES (1, ${pgLiteral(Boolean(cfg.enabled))}, ${pgLiteral(cfg.mode)}, ${pgLiteral(cfg.portal_base_url)}, ${pgLiteral(cfg.portal_webhook_url)}, ${pgLiteral(cfg.shared_sync_secret)}, ${pgJsonLiteral(cfg.cors_allowed_origins)}, ${pgLiteral(cfg.supabase_url)}, ${pgLiteral(cfg.supabase_anon_key)}, ${pgLiteral(cfg.supabase_service_role_key)}, ${pgLiteral(cfg.realtime_channel)}, ${pgJsonLiteral(cfg.sync_entities)}, ${cfg.heartbeat_interval_ms}, ${cfg.retry_max_attempts}, ${pgLiteral(cfg.updated_at)}, ${pgLiteral(cfg.updated_by)}) ON CONFLICT (id) DO NOTHING;`,
   `INSERT INTO public.app_sequences (id, submission, ord, audit, order_history) VALUES (1, ${db.sequences.submission}, ${db.sequences.order}, ${db.sequences.audit}, ${db.sequences.order_history}) ON CONFLICT (id) DO UPDATE SET submission = EXCLUDED.submission, ord = EXCLUDED.ord, audit = EXCLUDED.audit, order_history = EXCLUDED.order_history;`,
   "",
 ];

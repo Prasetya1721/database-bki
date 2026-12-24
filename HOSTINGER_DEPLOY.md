@@ -4,29 +4,18 @@ Dokumen ini merangkum **akun siap presentasi**, **cara menyinkronkan 1 database 
 
 ---
 
-## 1. Daftar Akun Siap Presentasi (Password Default: `bki12345`)
+## 1. Daftar Akun Aktif (Password Default: `bki12345`)
 
 ### A. Akun Internal BKI (`/login` & `/dev`)
 | Peran | Nama | Email | Keterangan |
 | :--- | :--- | :--- | :--- |
 | **Developer** | System Developer | `dev@bki-komersil.id` | Login di `/dev` · Access Key default: `bki-dev-2026` (ubah di `.env` saat live!) |
 | **Super Admin** | Hendra Wijaya | `hendra.wijaya@bki-komersil.id` | Akses penuh, kelola user internal & portal, konfigurasi MFA |
-| **Admin Data** | Siti Rahmawati | `siti.rahma@bki-komersil.id` | CRUD perusahaan, sertifikat (single & multi), permintaan/PO/order |
-| **Marketing / AO 1** | Bagus Prasetyo | `bagus.ao@bki-komersil.id` | Follow-up & edit PIC perusahaan binaannya |
-| **Marketing / AO 2** | Nadia Kusuma | `nadia.ao@bki-komersil.id` | Follow-up & edit PIC perusahaan binaannya |
-| **Surveyor** | Ir. Bambang Sutrisno | `bambang.surveyor@bki-komersil.id` | Update progres inspeksi/penerbitan Order |
-| **Kepala Cabang (Viewer)** | Darmawan Putra | `darmawan.kacab@bki-komersil.id` | Read-only seluruh laporan, KPI, dan sertifikat |
 
-### B. Akun Portal Customer (Induk & Anak Perusahaan · Password: `bki12345`)
+### B. Akun Portal Customer Test (Password: `bki12345`)
 | Tipe Perusahaan | Perusahaan | Email Portal | Scope Akses |
 | :--- | :--- | :--- | :--- |
-| **Induk** | PT Sawit Khatulistiwa Nusantara (`CUST-PTK-001`) | `agus.hse@sawitkhatulistiwa.co.id` | `induk_dan_anak` (lihat induk + 2 anak) |
-| **Anak** | PT Sawit Khatulistiwa Mill Sungai Ambawang (`CUST-SUB-001`) | `hse.ambawang@sawitkhatulistiwa.co.id` | `perusahaan_saja` (terkontrol induk) |
-| **Anak** | PT Sawit Khatulistiwa Pelabuhan CPO (`CUST-SUB-002`) | `ops.pelabuhan@sawitkhatulistiwa.co.id` | `perusahaan_saja` (terkontrol induk) |
-| **Induk** | PT Terminal Logistik Kapuas (`CUST-PTK-002`) | `fajar@kapuaslogistik.id` | `induk_dan_anak` (lihat induk + 1 anak) |
-| **Anak** | PT Kapuas Cold Storage Logistics (`CUST-SUB-003`) | `qc.coldstorage@kapuaslogistik.id` | `perusahaan_saja` (terkontrol induk) |
-| **Mandiri** | PT Energi Borneo Industri (`CUST-PTK-003`) | `taufik.rahman@energiborneo.co.id` | `induk_dan_anak` |
-| **Mandiri** | PT. WILMAR CAHAYA INDONESIA TBK (`CUST-PTK-007`) | `hse@wilmarcahaya.co.id` | `induk_dan_anak` (5 sertifikat seri `06372..06376`) |
+| **Induk / Uji** | PT. WILMAR CAHAYA INDONESIA TBK (`CUST-PTK-007`) | `hse@wilmarcahaya.co.id` | `induk_dan_anak` (5 sertifikat seri `06372..06376`) |
 
 ---
 

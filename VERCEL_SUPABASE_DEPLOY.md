@@ -42,16 +42,11 @@ DEV_DEMO_ENABLED=true
 
 ---
 
-## 3. Daftar Akun untuk Demo Klien (Password: `bki12345`)
+## 3. Daftar Akun Aktif (Password: `bki12345`)
 
 - **Developer Console (`/dev`):** `dev@bki-komersil.id` · Key `bki-dev-2026` (atau tombol *Masuk Demo Developer*).
-- **Super Admin (`/login`):** `hendra.wijaya@bki-komersil.id`
-- **Admin Data:** `siti.rahma@bki-komersil.id`
-- **Marketing / Account Officer:** `bagus.ao@bki-komersil.id` & `nadia.ao@bki-komersil.id`
-- **Surveyor:** `bambang.surveyor@bki-komersil.id`
-- **Kepala Cabang (Viewer):** `darmawan.kacab@bki-komersil.id`
-- **Portal Customer Induk:** `agus.hse@sawitkhatulistiwa.co.id`, `fajar@kapuaslogistik.id`, `hse@wilmarcahaya.co.id`
-- **Portal Customer Anak Perusahaan:** `hse.ambawang@sawitkhatulistiwa.co.id`, `ops.pelabuhan@sawitkhatulistiwa.co.id`, `qc.coldstorage@kapuaslogistik.id`
+- **Super Admin (`/login`):** `hendra.wijaya@bki-komersil.id` (kelola seluruh user internal, portal perusahaan induk/anak, sertifikat, permintaan & PO/order).
+- **Portal Customer (Test Wilmar):** `hse@wilmarcahaya.co.id` (`PT. WILMAR CAHAYA INDONESIA TBK` · `CUST-PTK-007`, memiliki 5 sertifikat uji `06372..06376`).
 
 ---
 

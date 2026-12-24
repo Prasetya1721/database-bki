@@ -26,26 +26,6 @@ const DEMO_ACCOUNTS = [
     name: "Hendra Wijaya",
     role: "Super Admin (MFA)",
   },
-  {
-    email: "siti.rahma@bki-komersil.id",
-    name: "Siti Rahmawati",
-    role: "Admin Data (MFA)",
-  },
-  {
-    email: "bagus.ao@bki-komersil.id",
-    name: "Bagus Prasetyo",
-    role: "Staf Marketing / AO",
-  },
-  {
-    email: "bambang.surveyor@bki-komersil.id",
-    name: "Ir. Bambang Sutrisno",
-    role: "Surveyor / Inspektur",
-  },
-  {
-    email: "darmawan.kacab@bki-komersil.id",
-    name: "Darmawan Putra",
-    role: "Manajemen (Viewer)",
-  },
 ];
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

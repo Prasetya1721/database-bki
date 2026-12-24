@@ -218,3 +218,54 @@ export function getNextSequentialNumber(
   const nextSeq = Math.max(pattern.seqNum, maxOccupied ?? 0) + 1;
   return formatCertificateNumber(pattern, nextSeq);
 }
+
+/**
+ * Mengambil nomor register (`No.`) terakhir yang sudah terisi pada database.
+ * Memprioritaskan sertifikat milik `companyId` yang sedang dipilih, lalu fallback
+ * ke nomor register terbaru secara global.
+ */
+export function resolveLatestRegisterNo(
+  certificates: Array<{
+    company_id: string;
+    register_no?: string | null;
+    created_at?: string;
+    deleted_at?: string | null;
+  }>,
+  companyId?: string | null
+): string {
+  const active = certificates.filter(
+    (c) => !c.deleted_at && Boolean(c.register_no && c.register_no.trim())
+  );
+  if (active.length === 0) return "";
+
+  const pickLatest = (list: typeof active): string => {
+    let best = list[0];
+    for (const item of list) {
+      if ((item.created_at ?? "") > (best.created_at ?? "")) {
+        best = item;
+      }
+    }
+    return best.register_no?.trim() ?? "";
+  };
+
+  if (companyId) {
+    const companyCerts = active.filter((c) => c.company_id === companyId);
+    if (companyCerts.length > 0) {
+      return pickLatest(companyCerts);
+    }
+  }
+
+  return pickLatest(active);
+}
+
+/**
+ * Menaikkan angka di ujung nomor register sebesar +1 (mis. "478" -> "479").
+ */
+export function incrementRegisterNo(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  const match = trimmed.match(/^(.*?)(\d+)$/);
+  if (!match) return "";
+  const nextVal = parseInt(match[2], 10) + 1;
+  return `${match[1]}${String(nextVal).padStart(match[2].length, "0")}`;
+}

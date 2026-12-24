@@ -34,6 +34,8 @@ import {
   formatRelativeWib,
   todayWibStr,
 } from "@/lib/date-wib";
+import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
+import { resolveLatestRegisterNo } from "@/lib/certificate-numbering";
 import { hasPermission } from "@/lib/rbac";
 import { DocCategory, ReminderChannel } from "@/lib/types";
 
@@ -51,6 +53,7 @@ export default function CertificateDetailPage() {
 
   // Form edit
   const [editForm, setEditForm] = useState({
+    register_no: "",
     certificate_number: "",
     object_description: "",
     location: "",
@@ -240,7 +243,12 @@ export default function CertificateDetailPage() {
 
   function startEdit() {
     if (!cert) return;
+    const fallbackReg = resolveLatestRegisterNo(
+      data!.certificates,
+      cert.company_id
+    );
     setEditForm({
+      register_no: cert.register_no?.trim() || fallbackReg,
       certificate_number: cert.certificate_number,
       object_description: cert.object_description ?? "",
       location: cert.location ?? "",
@@ -604,7 +612,20 @@ export default function CertificateDetailPage() {
                           className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
                         />
                       </div>
-                      <div>
+                      <RegisterNoInput
+                        value={editForm.register_no}
+                        onChange={(nextVal) =>
+                          setEditForm({
+                            ...editForm,
+                            register_no: nextVal,
+                          })
+                        }
+                        latestRegisterNo={resolveLatestRegisterNo(
+                          data.certificates,
+                          cert.company_id
+                        )}
+                      />
+                      <div className="sm:col-span-2">
                         <label className="block text-xs font-medium text-[var(--gray-700)]">
                           Account Officer
                         </label>
@@ -711,6 +732,14 @@ export default function CertificateDetailPage() {
                   </form>
                 ) : (
                   <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">
+                    <div>
+                      <dt className="text-xs text-[var(--gray-500)]">
+                        No. / No. Register
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-[var(--gray-900)] tabular-nums">
+                        {cert.register_no || "—"}
+                      </dd>
+                    </div>
                     <div>
                       <dt className="text-xs text-[var(--gray-500)]">
                         Objek / Instalasi / Alat

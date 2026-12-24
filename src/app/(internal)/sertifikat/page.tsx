@@ -20,6 +20,8 @@ import { useAppData } from "@/components/AppProvider";
 import { CertStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
+import { resolveLatestRegisterNo } from "@/lib/certificate-numbering";
 import {
   getChildCompanies,
   getCompanyScopeIds,
@@ -57,6 +59,7 @@ function CertificatesRegistryInner() {
   const [editForm, setEditForm] = useState({
     company_id: "",
     certificate_type_id: "",
+    register_no: "",
     certificate_number: "",
     object_description: "",
     location: "",
@@ -166,9 +169,14 @@ function CertificatesRegistryInner() {
   function openEdit(cert: Certificate) {
     setEditingCert(cert);
     setEditError(null);
+    const fallbackReg = resolveLatestRegisterNo(
+      data!.certificates,
+      cert.company_id
+    );
     setEditForm({
       company_id: cert.company_id,
       certificate_type_id: cert.certificate_type_id,
+      register_no: cert.register_no?.trim() || fallbackReg,
       certificate_number: cert.certificate_number,
       object_description: cert.object_description ?? "",
       location: cert.location ?? "",
@@ -842,7 +850,18 @@ function CertificatesRegistryInner() {
               />
             </div>
 
-            <div>
+            <RegisterNoInput
+              value={editForm.register_no}
+              onChange={(nextVal) =>
+                setEditForm({ ...editForm, register_no: nextVal })
+              }
+              latestRegisterNo={resolveLatestRegisterNo(
+                data.certificates,
+                editForm.company_id
+              )}
+            />
+
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-[var(--gray-700)]">
                 Account Officer
               </label>

@@ -17,12 +17,14 @@ import {
   Trash2,
 } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
+import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
 import { Button } from "@/components/ui/Button";
 import {
   DEFAULT_CERT_NUMBER_TEMPLATE,
   getNextSequentialNumber,
   parseCertificateNumberPattern,
   resolveLatestAvailableNumber,
+  resolveLatestRegisterNo,
 } from "@/lib/certificate-numbering";
 import { getParentCompany } from "@/lib/company-hierarchy";
 import { todayWibStr } from "@/lib/date-wib";
@@ -47,6 +49,7 @@ function resolvePeriodYears(months?: number | null): number | "manual" {
 interface CertDraftItem {
   key: string;
   certificate_type_id: string;
+  register_no: string;
   certificate_number: string;
   object_description: string;
   location: string;
@@ -112,6 +115,7 @@ function NewCertificateFormInner() {
     {
       key: "initial-1",
       certificate_type_id: "",
+      register_no: "",
       certificate_number: DEFAULT_CERT_NUMBER_TEMPLATE,
       object_description: "",
       location: "",
@@ -126,6 +130,14 @@ function NewCertificateFormInner() {
   const existingDbNumbers = useMemo(
     () => (data?.certificates ?? []).map((c) => c.certificate_number),
     [data]
+  );
+
+  const latestRegisterNo = useMemo(
+    () =>
+      data
+        ? resolveLatestRegisterNo(data.certificates, companyId || preCompanyId)
+        : "",
+    [data, companyId, preCompanyId]
   );
 
   useEffect(() => {
@@ -147,12 +159,16 @@ function NewCertificateFormInner() {
         anchor,
         existingDbNumbers
       ).nextNumber;
+      const defaultReg =
+        sourceCert.register_no?.trim() ||
+        resolveLatestRegisterNo(data.certificates, sourceCert.company_id);
 
       setCompanyId(sourceCert.company_id);
       setItems([
         {
           key: makeItemKey(),
           certificate_type_id: sourceCert.certificate_type_id,
+          register_no: defaultReg,
           certificate_number: nextFromOld || latestFromTemplate,
           object_description: sourceCert.object_description ?? "",
           location: sourceCert.location ?? "",
@@ -177,11 +193,16 @@ function NewCertificateFormInner() {
         (t) => t.id === sourceOrder.certificate_type_id
       );
       const months = cType?.default_validity_months ?? 12;
+      const defaultReg = resolveLatestRegisterNo(
+        data.certificates,
+        sourceOrder.company_id
+      );
       setCompanyId(sourceOrder.company_id);
       setItems([
         {
           key: makeItemKey(),
           certificate_type_id: sourceOrder.certificate_type_id,
+          register_no: defaultReg,
           certificate_number: latestFromTemplate,
           object_description: sourceSubmission?.object_description ?? "",
           location: sourceSubmission?.location ?? "",
@@ -208,11 +229,16 @@ function NewCertificateFormInner() {
         data.companies[0]?.id ||
         "";
       const co = data.companies.find((c) => c.id === chosenCompany);
+      const defaultReg = resolveLatestRegisterNo(
+        data.certificates,
+        chosenCompany
+      );
       setCompanyId(chosenCompany);
       setItems([
         {
           key: makeItemKey(),
           certificate_type_id: firstType.id,
+          register_no: defaultReg,
           certificate_number: latestFromTemplate,
           object_description: "",
           location: "",
@@ -268,16 +294,28 @@ function NewCertificateFormInner() {
   }
 
   function handleCompanyChange(nextCompanyId: string) {
+    const prevLatest = resolveLatestRegisterNo(data!.certificates, companyId);
+    const nextLatest = resolveLatestRegisterNo(
+      data!.certificates,
+      nextCompanyId
+    );
     setCompanyId(nextCompanyId);
     const co = data!.companies.find((x) => x.id === nextCompanyId);
-    if (co?.account_officer_id) {
-      setItems((prev) =>
-        prev.map((item) => ({
+    setItems((prev) =>
+      prev.map((item) => {
+        const regTrim = item.register_no.trim();
+        const shouldAutoReg =
+          nextLatest && (!regTrim || regTrim === prevLatest);
+        return {
           ...item,
-          account_officer_id: item.account_officer_id || co.account_officer_id || "",
-        }))
-      );
-    }
+          register_no: shouldAutoReg ? nextLatest : item.register_no,
+          account_officer_id:
+            co?.account_officer_id && !item.account_officer_id
+              ? co.account_officer_id
+              : item.account_officer_id,
+        };
+      })
+    );
   }
 
   function handleTypeChange(index: number, typeId: string) {
@@ -326,6 +364,7 @@ function NewCertificateFormInner() {
         nextRows.push({
           key: makeItemKey(),
           certificate_type_id: refItem.certificate_type_id,
+          register_no: refItem.register_no || latestRegisterNo,
           certificate_number: nextNum,
           object_description: refItem.object_description,
           location: refItem.location,
@@ -418,6 +457,7 @@ function NewCertificateFormInner() {
           : {
               ...item,
               certificate_type_id: first.certificate_type_id,
+              register_no: first.register_no,
               location: first.location,
               issue_date: first.issue_date,
               period_years: first.period_years,
@@ -514,6 +554,7 @@ function NewCertificateFormInner() {
           ? {
               company_id: companyId,
               certificate_type_id: items[0].certificate_type_id,
+              register_no: items[0].register_no.trim() || latestRegisterNo || null,
               certificate_number: items[0].certificate_number.trim(),
               object_description: items[0].object_description,
               location: items[0].location,
@@ -532,6 +573,7 @@ function NewCertificateFormInner() {
               reminder_days: reminderDays,
               items: items.map((it, idx) => ({
                 certificate_type_id: it.certificate_type_id,
+                register_no: it.register_no.trim() || latestRegisterNo || null,
                 certificate_number: it.certificate_number.trim(),
                 object_description: it.object_description,
                 location: it.location,
@@ -1017,6 +1059,19 @@ function NewCertificateFormInner() {
                       </p>
                     )}
                   </div>
+
+                  <RegisterNoInput
+                    value={item.register_no}
+                    onChange={(nextVal) =>
+                      updateItem(idx, { register_no: nextVal })
+                    }
+                    latestRegisterNo={latestRegisterNo}
+                    hint={
+                      latestRegisterNo
+                        ? `Otomatis terisi nomor terakhir (${latestRegisterNo}) jika tersedia; dapat diubah manual.`
+                        : "Opsional — ditampilkan di kolom No. pada tabel registri."
+                    }
+                  />
 
                   <div className="sm:col-span-2">
                     <label className="block text-xs font-medium text-[var(--gray-700)]">

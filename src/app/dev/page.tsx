@@ -23,7 +23,6 @@ import {
   Save,
   Search,
   Send,
-  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Terminal,
@@ -762,13 +761,14 @@ async function reportPortalPresence(
           <form onSubmit={handleDevLogin} className="mt-5 space-y-4">
             <div>
               <label className="block text-xs font-medium text-white/85">
-                Email Developer (Opsional)
+                Email Developer
               </label>
               <input
                 type="email"
+                required
                 value={devEmailInput}
                 onChange={(e) => setDevEmailInput(e.target.value)}
-                placeholder={devAccount?.email || "dev@bki-komersil.id"}
+                placeholder="Masukkan email developer…"
                 className="mt-1.5 h-10 w-full rounded-[var(--radius-md)] border border-white/20 bg-[#06182B] px-3 font-mono text-sm text-white placeholder:text-white/35 focus:border-[#38BDF8] focus:outline-none"
               />
             </div>
@@ -790,17 +790,6 @@ async function reportPortalPresence(
                 />
               </div>
             </div>
-
-            {usingDefaultKey && (
-              <div className="flex items-start gap-2 rounded-md border border-[#FBBF24]/30 bg-[#FBBF24]/10 p-3 text-[11px] text-[#FDE68A]">
-                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>
-                  Variabel env <code className="font-mono">DEV_ACCESS_KEY</code>{" "}
-                  belum disetel di server; mode lokal menggunakan kunci default
-                  dari <code className="font-mono">.env.example</code>.
-                </span>
-              </div>
-            )}
 
             {authError && (
               <div className="rounded-md border border-[#F87171]/40 bg-[#B42318]/30 px-3 py-2 text-xs text-[#FECACA]">

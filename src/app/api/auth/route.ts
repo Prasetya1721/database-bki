@@ -1,9 +1,12 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { DEV_UNLOCK_COOKIE, verifyDevUnlockToken } from "@/lib/dev-stealth";
 import { appendAudit, mutateDb, readDb } from "@/lib/server/db";
 import {
   DEV_STAFF_ID,
   clearDevSessionCookie,
   createDevSessionCookie,
+  getDeveloperSession,
   getVirtualDeveloperStaff,
   isDeveloperEmail,
   verifyDeveloperKey,
@@ -39,6 +42,7 @@ export async function POST(req: Request) {
       const current = await getSessionStaff();
       await clearSessionCookie();
       await clearDevSessionCookie();
+      (await cookies()).delete(DEV_UNLOCK_COOKIE);
       if (current) {
         disconnectOnlineAccount({
           accountType: "internal",
@@ -51,6 +55,12 @@ export async function POST(req: Request) {
     }
 
     if (action === "demo_switch") {
+      if (process.env.ENABLE_DEMO_ACCOUNTS !== "true") {
+        return NextResponse.json(
+          { error: "Fitur ganti akun demo dinonaktifkan." },
+          { status: 403 }
+        );
+      }
       const { staffId } = body as { staffId?: string };
       const db = await readDb();
       const staff = db.staff_profiles.find(
@@ -166,11 +176,15 @@ export async function POST(req: Request) {
       );
     }
 
-    // Jalur khusus login akun Developer (terpisah dari staf biasa)
+    // Jalur khusus login akun Developer — hanya diizinkan bila sudah membuka gerbang rahasia Developer
     if (isDeveloperEmail(email)) {
-      if (!verifyDeveloperKey(password)) {
+      const store = await cookies();
+      const hasGate =
+        (await verifyDevUnlockToken(store.get(DEV_UNLOCK_COOKIE)?.value)) ||
+        Boolean(await getDeveloperSession());
+      if (!hasGate || !verifyDeveloperKey(password)) {
         return NextResponse.json(
-          { error: "Kredensial Developer tidak valid." },
+          { error: "Email atau kata sandi tidak sesuai." },
           { status: 401 }
         );
       }

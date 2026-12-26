@@ -1,11 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
-  ChevronDown,
   Eye,
   EyeOff,
   KeyRound,
@@ -14,19 +12,10 @@ import {
   Phone,
   RefreshCw,
   ShieldCheck,
-  Terminal,
 } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
-
-const DEMO_ACCOUNTS = [
-  {
-    email: "hendra.wijaya@bki-komersil.id",
-    name: "Hendra Wijaya",
-    role: "Super Admin (MFA)",
-  },
-];
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -40,13 +29,12 @@ function generateSecurityCode(): string {
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("hendra.wijaya@bki-komersil.id");
-  const [password, setPassword] = useState("bki12345");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
 
   const [securityCode, setSecurityCode] = useState("GP9BD");
   const [securityInput, setSecurityInput] = useState("");
-  const [showDemoList, setShowDemoList] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +44,7 @@ export default function LoginPage() {
     fullName: string;
     mfaMode: "totp" | "demo_6digit";
   } | null>(null);
-  const [mfaCode, setMfaCode] = useState("123456");
+  const [mfaCode, setMfaCode] = useState("");
 
   const [infoModal, setInfoModal] = useState<{
     title: string;
@@ -103,7 +91,7 @@ export default function LoginPage() {
           fullName: json.fullName,
           mfaMode: mode,
         });
-        setMfaCode(mode === "totp" ? "" : "123456");
+        setMfaCode("");
         return;
       }
       router.replace("/");
@@ -351,57 +339,6 @@ export default function LoginPage() {
                     <ArrowRight className="h-4 w-4" />
                   </Button>
                 </form>
-
-                {/* Pilihan Akun Uji Cepat (terlipat rapi agar tampilan tetap bersih) */}
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    onClick={() => setShowDemoList(!showDemoList)}
-                    className="flex w-full items-center justify-between rounded-[var(--radius-md)] border border-dashed border-[var(--gray-300)] bg-[var(--gray-50)] px-3 py-1.5 text-[11px] font-medium text-[var(--gray-600)] hover:text-[var(--gray-900)] cursor-pointer"
-                  >
-                    <span>Pilih Akun Uji Cepat RBAC (Demo)</span>
-                    <ChevronDown
-                      className={`h-3.5 w-3.5 transition-transform ${
-                        showDemoList ? "rotate-180" : ""
-                      }`}
-                    />
-                  </button>
-                  {showDemoList && (
-                    <div className="mt-2 space-y-1 rounded-[var(--radius-md)] border border-[var(--gray-200)] bg-[var(--gray-50)] p-2">
-                      {DEMO_ACCOUNTS.map((acc) => (
-                        <button
-                          key={acc.email}
-                          type="button"
-                          onClick={() => {
-                            setEmail(acc.email);
-                            setPassword("bki12345");
-                            setSecurityInput(securityCode);
-                            setError(null);
-                          }}
-                          className="flex w-full items-center justify-between rounded px-2.5 py-1 text-left text-[11px] bg-white border border-[var(--gray-200)] hover:border-[#173A82] cursor-pointer"
-                        >
-                          <span className="font-medium text-[var(--gray-900)]">
-                            {acc.name}
-                          </span>
-                          <span className="text-[var(--gray-500)]">
-                            {acc.role}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Akses terpisah khusus Developer (tidak digabung dengan demo biasa) */}
-                <div className="mt-4 border-t border-[var(--gray-200)] pt-3 text-center">
-                  <Link
-                    href="/dev"
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0B4A9E] hover:underline"
-                  >
-                    <Terminal className="h-3.5 w-3.5" />
-                    <span>Portal Akses Khusus Developer (/dev) →</span>
-                  </Link>
-                </div>
               </>
             ) : (
               <form onSubmit={handleVerifyMfa} className="space-y-4">
@@ -419,8 +356,7 @@ export default function LoginPage() {
                     </p>
                   ) : (
                     <p className="mt-1 text-xs text-[var(--gray-500)]">
-                      Peran <strong>{mfaState.fullName}</strong> mewajibkan MFA
-                      6 digit (mode demo: <code className="font-mono">123456</code> · hubungkan Google Authenticator di menu Pengaturan).
+                      Peran <strong>{mfaState.fullName}</strong> mewajibkan verifikasi kode MFA 6 digit (hubungkan Google Authenticator di menu Pengaturan).
                     </p>
                   )}
                 </div>
@@ -432,7 +368,7 @@ export default function LoginPage() {
                   maxLength={9}
                   value={mfaCode}
                   onChange={(e) => setMfaCode(e.target.value)}
-                  placeholder={mfaState.mfaMode === "totp" ? "000000" : "123456"}
+                  placeholder="000000"
                   className="h-11 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-center font-mono text-lg tracking-[0.35em]"
                 />
 

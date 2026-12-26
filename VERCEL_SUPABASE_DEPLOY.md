@@ -32,19 +32,22 @@ NEXT_PUBLIC_APP_NAME=CertTrack · BKI Komersil (Demo)
 NEXT_PUBLIC_PORTAL_URL=https://portal-komersil.vercel.app
 APP_SESSION_SECRET=ganti-dengan-string-acak-minimal-32-karakter
 
-# Akun & Akses Demo Developer (/dev)
+# Akses Khusus Developer (Stealth Gate — /dev dikembalikan 404 tanpa route rahasia)
+DEV_ROUTE_SLUG=/ops-bki-db-8x4k
 DEV_DEMO_EMAIL=dev@bki-komersil.id
-DEV_ACCESS_KEY=bki-dev-2026
-DEV_DEMO_ENABLED=true
+DEV_ACCESS_KEY=ganti-dengan-kunci-akses-dev-kuat
+DEV_ACCESS_SECRET=ganti-dengan-secret-gate-minimal-32-karakter
+DEV_DEMO_ENABLED=false
+ENABLE_DEMO_ACCOUNTS=false
 ```
 
-3. Klik **Deploy**. Setelah live, buka **`https://domain-demo-anda.vercel.app/login`** dan **`/dev`**.
+3. Klik **Deploy**. Setelah live, buka **`https://domain-demo-anda.vercel.app/login`** (untuk admin/staf) atau buka jalur rahasia **`https://domain-demo-anda.vercel.app/<DEV_ROUTE_SLUG>`** (default `/ops-bki-db-8x4k`) terlebih dahulu untuk membuka konsol **`/dev`**.
 
 ---
 
 ## 3. Daftar Akun Aktif (Password: `bki12345`)
 
-- **Developer Console (`/dev`):** `dev@bki-komersil.id` · Key `bki-dev-2026` (atau tombol *Masuk Demo Developer*).
+- **Developer Console (Stealth `DEV_ROUTE_SLUG` → `/dev`):** `dev@bki-komersil.id` · Key sesuai `DEV_ACCESS_KEY` (default lokal `bki-dev-2026`). Akses langsung ke `/dev` atau `/api/dev/*` tanpa membuka gerbang rahasia membalas **404 Not Found**.
 - **Super Admin (`/login`):** `hendra.wijaya@bki-komersil.id` (kelola seluruh user internal, portal perusahaan induk/anak, sertifikat, permintaan & PO/order).
 - **Portal Customer (Test Wilmar):** `hse@wilmarcahaya.co.id` (`PT. WILMAR CAHAYA INDONESIA TBK` · `CUST-PTK-007`, memiliki 5 sertifikat uji `06372..06376`).
 

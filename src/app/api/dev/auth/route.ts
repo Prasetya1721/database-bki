@@ -1,4 +1,6 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { DEV_UNLOCK_COOKIE } from "@/lib/dev-stealth";
 import {
   DEV_STAFF_ID,
   clearDevSessionCookie,
@@ -25,13 +27,17 @@ export async function GET() {
   const demoEnabled = isDevDemoEnabled();
   return NextResponse.json({
     authenticated: Boolean(session),
-    usingDefaultKey: isUsingDefaultDevKey(),
+    usingDefaultKey: Boolean(session) && isUsingDefaultDevKey(),
     demoEnabled,
-    devAccount: {
-      email: info.email,
-      full_name: info.full_name,
-      role: info.role,
-    },
+    ...(session
+      ? {
+          devAccount: {
+            email: info.email,
+            full_name: info.full_name,
+            role: info.role,
+          },
+        }
+      : {}),
   });
 }
 
@@ -44,6 +50,7 @@ export async function POST(req: Request) {
     if (action === "logout") {
       await clearDevSessionCookie();
       await clearSessionCookie();
+      (await cookies()).delete(DEV_UNLOCK_COOKIE);
       disconnectOnlineAccount({
         accountType: "internal",
         userId: DEV_STAFF_ID,
@@ -84,23 +91,16 @@ export async function POST(req: Request) {
 
     const email = body.email ? String(body.email).trim() : "";
     const accessKey = String(body.accessKey ?? "");
-    if (!accessKey.trim()) {
+    if (!email || !accessKey.trim()) {
       return NextResponse.json(
-        { error: "Developer Access Key / Password wajib diisi." },
+        { error: "Email dan Developer Access Key wajib diisi." },
         { status: 400 }
       );
     }
 
-    if (email && !isDeveloperEmail(email)) {
+    if (!isDeveloperEmail(email) || !verifyDeveloperKey(accessKey)) {
       return NextResponse.json(
-        { error: "Email bukan merupakan akun Developer terdaftar." },
-        { status: 401 }
-      );
-    }
-
-    if (!verifyDeveloperKey(accessKey)) {
-      return NextResponse.json(
-        { error: "Developer Access Key tidak valid. Akses ditolak." },
+        { error: "Kredensial Developer tidak valid. Akses ditolak." },
         { status: 401 }
       );
     }

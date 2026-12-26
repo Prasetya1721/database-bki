@@ -145,7 +145,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     loading,
     realtimeState,
     refresh,
-    notifyToast,
     reconnectRealtime,
   } = useAppData();
 
@@ -207,19 +206,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       body: JSON.stringify({ kind: "notifications_read" }),
     });
     await refresh();
-  }
-
-  async function handleDemoSwitch(staffId: string) {
-    setUserMenuOpen(false);
-    const res = await fetch("/api/auth", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "demo_switch", staffId }),
-    });
-    if (res.ok) {
-      notifyToast("info", "Peran pengguna aktif telah diganti.");
-      await refresh();
-    }
   }
 
   async function handleLogout() {
@@ -466,35 +452,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </span>
                 </div>
 
-                <div className="py-1.5">
-                  <p className="px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--gray-500)]">
-                    Uji Peran RBAC (Demo)
-                  </p>
-                  <div className="max-h-48 overflow-y-auto space-y-0.5">
-                    {data.staff_profiles
-                      .filter((s) => s.status === "aktif" && s.role !== "developer")
-                      .map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => handleDemoSwitch(s.id)}
-                          className={`flex w-full items-center justify-between rounded-md px-3 py-1.5 text-left text-xs hover:bg-[var(--brand-blue-50)] cursor-pointer ${
-                            s.id === data.currentUser.id
-                              ? "bg-[var(--brand-blue-100)] font-semibold text-[var(--brand-blue-700)]"
-                              : "text-[var(--gray-700)]"
-                          }`}
-                        >
-                          <span className="truncate">{s.full_name}</span>
-                          <span className="ml-2 shrink-0 text-[10px] text-[var(--gray-500)]">
-                            {ROLE_LABELS[s.role]}
-                          </span>
-                        </button>
-                      ))}
-                  </div>
-                </div>
-
                 {hasPermission(data.currentUser.role, "dev:console") && (
-                  <div className="border-t border-[var(--gray-200)] py-1">
+                  <div className="py-1">
                     <Link
                       href="/dev"
                       onClick={() => setUserMenuOpen(false)}

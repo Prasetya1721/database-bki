@@ -17,8 +17,7 @@ export function isUsingDefaultDevKey(): boolean {
 }
 
 export function isDevDemoEnabled(): boolean {
-  if (process.env.DEV_DEMO_ENABLED === "false") return false;
-  return isUsingDefaultDevKey() || process.env.DEV_DEMO_ENABLED === "true";
+  return process.env.DEV_DEMO_ENABLED === "true";
 }
 
 export function getDeveloperAccountInfo() {

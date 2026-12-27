@@ -34,6 +34,7 @@ import {
   formatRelativeWib,
   todayWibStr,
 } from "@/lib/date-wib";
+import { CertificateNumberBuilder } from "@/components/certificates/CertificateNumberBuilder";
 import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
 import { resolveLatestRegisterNo } from "@/lib/certificate-numbering";
 import { hasPermission } from "@/lib/rbac";
@@ -595,21 +596,21 @@ export default function CertificateDetailPage() {
                 {editing ? (
                   <form onSubmit={saveEdit} className="space-y-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                      <div>
-                        <label className="block text-xs font-medium text-[var(--gray-700)]">
-                          Nomor Sertifikat
-                        </label>
-                        <input
-                          type="text"
-                          required
+                      <div className="sm:col-span-2">
+                        <CertificateNumberBuilder
+                          key={cert.id}
                           value={editForm.certificate_number}
-                          onChange={(e) =>
+                          onChange={(nextVal) =>
                             setEditForm({
                               ...editForm,
-                              certificate_number: e.target.value,
+                              certificate_number: nextVal,
                             })
                           }
-                          className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm"
+                          certificateTypeCode={certType?.code}
+                          issueDate={editForm.issue_date}
+                          existingDbNumbers={data.certificates
+                            .filter((c) => c.id !== cert.id)
+                            .map((c) => c.certificate_number)}
                         />
                       </div>
                       <RegisterNoInput

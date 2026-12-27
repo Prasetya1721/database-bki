@@ -1,6 +1,148 @@
 export const DEFAULT_CERT_NUMBER_TEMPLATE =
   "06372-03-PKC/1009/E06-L11/P8/2025";
 
+export const PKC_SUBCODE_OPTIONS = [
+  "00",
+  "01",
+  "02",
+  "03",
+  "04",
+  "05",
+  "06",
+  "07",
+  "08",
+  "09",
+  "10",
+] as const;
+
+export const DEFAULT_PKC_ORDER_CODE = "1009";
+
+export interface PkcNumberParts {
+  seq: string;
+  subCode: string;
+  branch: string;
+  orderCode: string;
+  eCode: string;
+  lCode: string;
+  pCode: string;
+  year: string;
+}
+
+const PKC_TYPE_DEFAULTS: Record<
+  string,
+  { eCode: string; lCode: string; pCode: string }
+> = {
+  PAA: { eCode: "E06", lCode: "L11", pCode: "P8" },
+  K3: { eCode: "E01", lCode: "L01", pCode: "P8" },
+  PETIR: { eCode: "E02", lCode: "L05", pCode: "P8" },
+  LISTRIK: { eCode: "E03", lCode: "L06", pCode: "P8" },
+  BEJANA: { eCode: "E04", lCode: "L08", pCode: "P8" },
+};
+
+/**
+ * Menentukan kode default E & L (serta P8) sesuai kode jenis sertifikasi.
+ */
+export function getPkcTypeDefaults(typeCode?: string | null): {
+  eCode: string;
+  lCode: string;
+  pCode: string;
+} {
+  const key = (typeCode ?? "").trim().toUpperCase();
+  return PKC_TYPE_DEFAULTS[key] ?? { eCode: "E06", lCode: "L11", pCode: "P8" };
+}
+
+/**
+ * Mengurai format nomor PKC:
+ * `{seq}-{subCode}-PKC/{orderCode}/{eCode}-{lCode}/{pCode}/{year}`
+ * Contoh: `07003-03-PKC/1009/E06-L11/P8/2025`.
+ */
+export function parsePkcNumberParts(rawInput: string): PkcNumberParts | null {
+  const raw = rawInput.trim();
+  if (!raw) return null;
+  const m = raw.match(
+    /^([^-/\s]*)-(\d{2})-PKC\/([^/\s]*)\/([^-\/\s]*)-([^/\s]*)\/([^/\s]*)\/([^/\s]*)$/i
+  );
+  if (!m) return null;
+  return {
+    seq: m[1],
+    subCode: m[2],
+    branch: "PKC",
+    orderCode: m[3] || DEFAULT_PKC_ORDER_CODE,
+    eCode: m[4],
+    lCode: m[5],
+    pCode: m[6],
+    year: m[7],
+  };
+}
+
+export function formatPkcNumber(parts: PkcNumberParts): string {
+  return `${parts.seq.trim()}-${parts.subCode.trim() || "03"}-PKC/${
+    parts.orderCode.trim() || DEFAULT_PKC_ORDER_CODE
+  }/${parts.eCode.trim()}-${parts.lCode.trim()}/${parts.pCode.trim()}/${parts.year.trim()}`;
+}
+
+export function resolveAutoPkcOrderCode(existingNumbers: string[]): string {
+  for (const num of existingNumbers) {
+    const m = num.trim().match(/^\d+-\d{2}-PKC\/(\d+)\//i);
+    if (m?.[1]) return m[1];
+  }
+  return DEFAULT_PKC_ORDER_CODE;
+}
+
+export function resolveLatestPkcSeq(
+  existingNumbers: string[],
+  fallbackSeq = "06372"
+): { nextSeq: string; dbMaxSeq: number | null; padWidth: number } {
+  let maxSeq: number | null = null;
+  let padWidth = fallbackSeq.length;
+
+  for (const num of existingNumbers) {
+    const m = num.trim().match(/^(\d{2,})-\d{2}-PKC\//i);
+    if (!m?.[1]) continue;
+    const val = parseInt(m[1], 10);
+    if (Number.isFinite(val)) {
+      if (m[1].length > padWidth) padWidth = m[1].length;
+      if (maxSeq === null || val > maxSeq) maxSeq = val;
+    }
+  }
+
+  if (maxSeq === null) {
+    return { nextSeq: fallbackSeq, dbMaxSeq: null, padWidth };
+  }
+
+  return {
+    nextSeq: String(maxSeq + 1).padStart(padWidth, "0"),
+    dbMaxSeq: maxSeq,
+    padWidth,
+  };
+}
+
+export function buildDefaultPkcNumber(params: {
+  typeCode?: string | null;
+  issueDate?: string;
+  dbNumbers: string[];
+  subCode?: string;
+}): string {
+  const { nextSeq } = resolveLatestPkcSeq(params.dbNumbers);
+  const orderCode = resolveAutoPkcOrderCode(params.dbNumbers);
+  const typeDefaults = getPkcTypeDefaults(params.typeCode);
+  const year =
+    params.issueDate && /^\d{4}/.test(params.issueDate)
+      ? params.issueDate.slice(0, 4)
+      : String(new Date().getFullYear());
+
+  return formatPkcNumber({
+    seq: nextSeq,
+    subCode: params.subCode || "03",
+    branch: "PKC",
+    orderCode,
+    eCode: typeDefaults.eCode,
+    lCode: typeDefaults.lCode,
+    pCode: typeDefaults.pCode,
+    year,
+  });
+}
+
 export interface CertNumberPattern {
   raw: string;
   prefix: string;

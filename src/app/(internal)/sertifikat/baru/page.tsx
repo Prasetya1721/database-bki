@@ -17,13 +17,19 @@ import {
   Trash2,
 } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
+import { CertificateNumberBuilder } from "@/components/certificates/CertificateNumberBuilder";
 import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
 import { Button } from "@/components/ui/Button";
 import {
   DEFAULT_CERT_NUMBER_TEMPLATE,
+  buildDefaultPkcNumber,
+  formatPkcNumber,
   getNextSequentialNumber,
+  getPkcTypeDefaults,
   parseCertificateNumberPattern,
+  parsePkcNumberParts,
   resolveLatestAvailableNumber,
+  resolveLatestPkcSeq,
   resolveLatestRegisterNo,
 } from "@/lib/certificate-numbering";
 import { getParentCompany } from "@/lib/company-hierarchy";
@@ -197,13 +203,18 @@ function NewCertificateFormInner() {
         data.certificates,
         sourceOrder.company_id
       );
+      const defaultOrderCertNo = buildDefaultPkcNumber({
+        typeCode: cType?.code,
+        issueDate: today,
+        dbNumbers: existingDbNumbers,
+      });
       setCompanyId(sourceOrder.company_id);
       setItems([
         {
           key: makeItemKey(),
           certificate_type_id: sourceOrder.certificate_type_id,
           register_no: defaultReg,
-          certificate_number: latestFromTemplate,
+          certificate_number: defaultOrderCertNo || latestFromTemplate,
           object_description: sourceSubmission?.object_description ?? "",
           location: sourceSubmission?.location ?? "",
           issue_date: today,
@@ -233,13 +244,18 @@ function NewCertificateFormInner() {
         data.certificates,
         chosenCompany
       );
+      const defaultNewCertNo = buildDefaultPkcNumber({
+        typeCode: firstType.code,
+        issueDate: today,
+        dbNumbers: existingDbNumbers,
+      });
       setCompanyId(chosenCompany);
       setItems([
         {
           key: makeItemKey(),
           certificate_type_id: firstType.id,
           register_no: defaultReg,
-          certificate_number: latestFromTemplate,
+          certificate_number: defaultNewCertNo || latestFromTemplate,
           object_description: "",
           location: "",
           issue_date: today,
@@ -321,12 +337,23 @@ function NewCertificateFormInner() {
   function handleTypeChange(index: number, typeId: string) {
     const t = data!.certificate_types.find((x) => x.id === typeId);
     const months = t?.default_validity_months ?? 12;
+    const typeDefaults = getPkcTypeDefaults(t?.code);
     setItems((prev) =>
       prev.map((item, i) => {
         if (i !== index) return item;
+        const pkcParts = parsePkcNumberParts(item.certificate_number);
+        const nextNumber = pkcParts
+          ? formatPkcNumber({
+              ...pkcParts,
+              eCode: typeDefaults.eCode,
+              lCode: typeDefaults.lCode,
+              pCode: typeDefaults.pCode,
+            })
+          : item.certificate_number;
         return {
           ...item,
           certificate_type_id: typeId,
+          certificate_number: nextNumber,
           period_years: resolvePeriodYears(months),
           valid_until: addMonthsStr(item.issue_date, months),
           next_inspection_date: t?.has_periodic_inspection
@@ -524,6 +551,20 @@ function NewCertificateFormInner() {
       if (!it.certificate_type_id || !it.certificate_number.trim()) {
         setError(
           `Sertifikat #${i + 1}: Jenis sertifikasi dan nomor sertifikat wajib diisi.`
+        );
+        return;
+      }
+      const pkcCheck = parsePkcNumberParts(it.certificate_number);
+      if (
+        pkcCheck &&
+        (!pkcCheck.seq.trim() ||
+          !pkcCheck.eCode.trim() ||
+          !pkcCheck.lCode.trim() ||
+          !pkcCheck.pCode.trim() ||
+          !/^\d{4}$/.test(pkcCheck.year.trim()))
+      ) {
+        setError(
+          `Sertifikat #${i + 1}: Lengkapi seluruh segmen nomor PKC (Urut, Kode E, Kode L, Kode P, dan Tahun 4 digit).`
         );
         return;
       }
@@ -969,95 +1010,44 @@ function NewCertificateFormInner() {
                     </select>
                   </div>
 
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="block text-xs font-medium text-[var(--gray-700)]">
-                        Nomor Sertifikat{" "}
-                        <span className="text-[var(--danger)]">*</span>
-                      </label>
-                      {idx === 0 && (
-                        <div className="flex items-center gap-2 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              applyLatestTemplateToRow(
-                                0,
-                                DEFAULT_CERT_NUMBER_TEMPLATE
-                              )
-                            }
-                            className="font-medium text-[#0B4A9E] hover:underline cursor-pointer"
-                          >
-                            Pola PKC
-                          </button>
-                          <span className="text-[var(--gray-300)]">|</span>
-                          <button
-                            type="button"
-                            onClick={applyBkiTypePatternToFirst}
-                            className="font-medium text-[#0B4A9E] hover:underline cursor-pointer"
-                          >
-                            Pola BKI-PTK
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    <input
-                      type="text"
-                      required
-                      value={item.certificate_number}
-                      onChange={(e) =>
-                        updateItem(idx, { certificate_number: e.target.value })
-                      }
-                      placeholder={`Contoh: ${DEFAULT_CERT_NUMBER_TEMPLATE}`}
-                      className={`mt-1 h-10 w-full rounded-[var(--radius-md)] border px-3 text-sm tabular-nums ${
-                        diag.existsInDb || diag.duplicateInForm
-                          ? "border-[#B42318] bg-[#FFF5F5]"
-                          : "border-[var(--gray-300)]"
-                      }`}
-                    />
-
-                    {/* Info Pola Urut & Tombol Pakai Nomor Terbaru */}
-                    {diag.parsed ? (
-                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--gray-600)]">
-                        <span>
-                          Urut:{" "}
-                          <strong className="font-mono text-[var(--gray-900)]">
-                            {diag.parsed.seqStr}
-                          </strong>
-                          {diag.latestPreview?.dbMaxSeq !== null &&
-                            diag.latestPreview?.dbMaxSeq !== undefined && (
-                              <>
-                                {" "}
-                                · Terakhir di DB:{" "}
-                                <strong className="font-mono">
-                                  {String(
-                                    diag.latestPreview.dbMaxSeq
-                                  ).padStart(diag.parsed.padWidth, "0")}
-                                </strong>
-                              </>
-                            )}
-                        </span>
-
-                        {(diag.existsInDb ||
+                  <div className="sm:col-span-2">
+                    {(() => {
+                      const cType = data.certificate_types.find(
+                        (t) => t.id === item.certificate_type_id
+                      );
+                      const pkcSeqInfo = parsePkcNumberParts(
+                        item.certificate_number
+                      )
+                        ? resolveLatestPkcSeq(existingDbNumbers).dbMaxSeq
+                        : null;
+                      const suggestion =
+                        (diag.existsInDb ||
                           diag.duplicateInForm ||
                           (diag.latestPreview?.nextNumber &&
                             diag.latestPreview.nextNumber !==
                               item.certificate_number.trim())) &&
-                          diag.latestPreview?.nextNumber && (
-                            <button
-                              type="button"
-                              onClick={() => applyLatestTemplateToRow(idx)}
-                              className="inline-flex items-center gap-1 rounded bg-[#E3EEFB] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#0B4A9E] hover:bg-[#D0E3FA] cursor-pointer"
-                            >
-                              Pakai terbaru: {diag.latestPreview.nextNumber}
-                            </button>
-                          )}
-                      </div>
-                    ) : (
-                      <p className="mt-1 text-[11px] text-[var(--gray-500)]">
-                        Masukkan angka urut (mis. 06372-...) agar penambahan
-                        baris otomatis berlanjut.
-                      </p>
-                    )}
+                        diag.latestPreview?.nextNumber
+                          ? diag.latestPreview.nextNumber
+                          : null;
+
+                      return (
+                        <CertificateNumberBuilder
+                          value={item.certificate_number}
+                          onChange={(nextVal) =>
+                            updateItem(idx, { certificate_number: nextVal })
+                          }
+                          certificateTypeCode={cType?.code}
+                          issueDate={item.issue_date}
+                          existingDbNumbers={existingDbNumbers}
+                          hasError={diag.existsInDb || diag.duplicateInForm}
+                          dbMaxSeq={diag.latestPreview?.dbMaxSeq ?? pkcSeqInfo}
+                          latestSuggestion={suggestion}
+                          onApplyLatest={() => applyLatestTemplateToRow(idx)}
+                          showQuickPatternSwitch={idx === 0}
+                          onSelectBkiPattern={applyBkiTypePatternToFirst}
+                        />
+                      );
+                    })()}
                   </div>
 
                   <RegisterNoInput
@@ -1114,8 +1104,20 @@ function NewCertificateFormInner() {
                       value={item.issue_date}
                       onChange={(e) => {
                         const nextIssueDate = e.target.value;
+                        const prevYear = item.issue_date.slice(0, 4);
+                        const nextYear = nextIssueDate.slice(0, 4);
+                        const pkcParts = parsePkcNumberParts(
+                          item.certificate_number
+                        );
+                        const nextCertNum =
+                          pkcParts &&
+                          nextYear.length === 4 &&
+                          (!pkcParts.year || pkcParts.year === prevYear)
+                            ? formatPkcNumber({ ...pkcParts, year: nextYear })
+                            : item.certificate_number;
                         updateItem(idx, {
                           issue_date: nextIssueDate,
+                          certificate_number: nextCertNum,
                           valid_until:
                             typeof item.period_years === "number"
                               ? addMonthsStr(

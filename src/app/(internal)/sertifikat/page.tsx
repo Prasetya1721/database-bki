@@ -20,8 +20,14 @@ import { useAppData } from "@/components/AppProvider";
 import { CertStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { CertificateNumberBuilder } from "@/components/certificates/CertificateNumberBuilder";
 import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
-import { resolveLatestRegisterNo } from "@/lib/certificate-numbering";
+import {
+  formatPkcNumber,
+  getPkcTypeDefaults,
+  parsePkcNumberParts,
+  resolveLatestRegisterNo,
+} from "@/lib/certificate-numbering";
 import {
   getChildCompanies,
   getCompanyScopeIds,
@@ -819,12 +825,28 @@ function CertificatesRegistryInner() {
               <select
                 required
                 value={editForm.certificate_type_id}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextTypeId = e.target.value;
+                  const t = data.certificate_types.find(
+                    (x) => x.id === nextTypeId
+                  );
+                  const pkcParts = parsePkcNumberParts(
+                    editForm.certificate_number
+                  );
+                  const defaults = getPkcTypeDefaults(t?.code);
                   setEditForm({
                     ...editForm,
-                    certificate_type_id: e.target.value,
-                  })
-                }
+                    certificate_type_id: nextTypeId,
+                    certificate_number: pkcParts
+                      ? formatPkcNumber({
+                          ...pkcParts,
+                          eCode: defaults.eCode,
+                          lCode: defaults.lCode,
+                          pCode: defaults.pCode,
+                        })
+                      : editForm.certificate_number,
+                  });
+                }}
                 className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
               >
                 {data.certificate_types.map((t) => (
@@ -835,18 +857,22 @@ function CertificatesRegistryInner() {
               </select>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-[var(--gray-700)]">
-                Nomor Sertifikat <span className="text-[var(--danger)]">*</span>
-              </label>
-              <input
-                type="text"
-                required
+            <div className="sm:col-span-2">
+              <CertificateNumberBuilder
+                key={editingCert?.id ?? "edit-cert"}
                 value={editForm.certificate_number}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, certificate_number: e.target.value })
+                onChange={(nextVal) =>
+                  setEditForm({ ...editForm, certificate_number: nextVal })
                 }
-                className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
+                certificateTypeCode={
+                  data.certificate_types.find(
+                    (t) => t.id === editForm.certificate_type_id
+                  )?.code
+                }
+                issueDate={editForm.issue_date}
+                existingDbNumbers={data.certificates
+                  .filter((c) => c.id !== editingCert?.id)
+                  .map((c) => c.certificate_number)}
               />
             </div>
 

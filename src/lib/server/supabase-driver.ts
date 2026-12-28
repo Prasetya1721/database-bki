@@ -834,6 +834,7 @@ export async function mutateSupabaseDb<T>(
   const afterMasterStr = JSON.stringify(ensureMasterCatalog(db));
   const masterChanged = beforeMasterStr !== afterMasterStr;
 
+  // Phase 1: Tabel induk/master lebih dulu agar FK tabel anak selalu terpenuhi
   await Promise.all([
     syncTableDiff("staff_profiles", beforeDb.staff_profiles, db.staff_profiles, rowMappers.staff_profiles, (r) => r.id),
     syncTableDiff("companies", beforeDb.companies, db.companies, rowMappers.companies, (r) => r.id),
@@ -842,18 +843,26 @@ export async function mutateSupabaseDb<T>(
     syncTableDiff("reminder_profiles", beforeDb.reminder_profiles, db.reminder_profiles, rowMappers.reminder_profiles, (r) => r.id),
     syncTableDiff("reminder_templates", beforeDb.reminder_templates, db.reminder_templates, rowMappers.reminder_templates, (r) => r.id),
     syncTableDiff("certificate_types", beforeDb.certificate_types, db.certificate_types, rowMappers.certificate_types, (r) => r.id),
+    syncSupabaseSingletons(db, masterChanged),
+  ]);
+
+  // Phase 2: Entitas transaksional utama (certificates, submissions, orders)
+  await Promise.all([
     syncTableDiff("certificates", beforeDb.certificates, db.certificates, rowMappers.certificates, (r) => r.id),
+    syncTableDiff("submissions", beforeDb.submissions, db.submissions, rowMappers.submissions, (r) => r.id),
+    syncTableDiff("orders", beforeDb.orders, db.orders, rowMappers.orders, (r) => r.id),
+  ]);
+
+  // Phase 3: Tabel relasi anak & log
+  await Promise.all([
     syncTableDiff("certificate_internal_notes", beforeDb.certificate_internal_notes, db.certificate_internal_notes, rowMappers.certificate_internal_notes, (r) => r.id),
     syncTableDiff("certificate_documents", beforeDb.certificate_documents, db.certificate_documents, rowMappers.certificate_documents, (r) => r.id),
     syncTableDiff("reminders", beforeDb.reminders, db.reminders, rowMappers.reminders, (r) => r.id),
     syncTableDiff("followups", beforeDb.followups, db.followups, rowMappers.followups, (r) => r.id),
     syncTableDiff("followup_logs", beforeDb.followup_logs, db.followup_logs, rowMappers.followup_logs, (r) => r.id),
-    syncTableDiff("submissions", beforeDb.submissions, db.submissions, rowMappers.submissions, (r) => r.id),
-    syncTableDiff("orders", beforeDb.orders, db.orders, rowMappers.orders, (r) => r.id),
     syncTableDiff("order_status_history", beforeDb.order_status_history, db.order_status_history, rowMappers.order_status_history, (r) => r.id),
     syncTableDiff("notifications", beforeDb.notifications, db.notifications, rowMappers.notifications, (r) => r.id),
     syncTableDiff("audit_logs", beforeDb.audit_logs, db.audit_logs, rowMappers.audit_logs, (r) => r.id),
-    syncSupabaseSingletons(db, masterChanged),
   ]);
 
   return { result, db };

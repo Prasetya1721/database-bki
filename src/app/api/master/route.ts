@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import {
   createDefaultMasterCatalog,
   ensureMasterCatalog,
+  syncCertificateTypesWithProducts,
 } from "@/lib/master-catalog-defaults";
 import { hasPermission } from "@/lib/rbac";
 import {
@@ -92,8 +93,28 @@ export async function POST(req: Request) {
               version: before.version + 1,
             };
             db.certificate_types[idx] = updated;
+            const mcSync = ensureMasterCatalog(db);
+            const pIdx = mcSync.products.findIndex(
+              (p) => p.code.toUpperCase() === code
+            );
+            if (pIdx >= 0) {
+              mcSync.products[pIdx] = {
+                ...mcSync.products[pIdx],
+                code,
+                name,
+                is_active: updated.is_active,
+              };
+            } else {
+              mcSync.products.push({
+                id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+                code,
+                name,
+                is_active: updated.is_active,
+              });
+            }
+            mcSync.updated_at = now;
             appendAudit(db, user, "UPDATE", "certificate_types", updated.id, before, updated);
-            return { certificateType: updated };
+            return { certificateType: updated, master_catalog: mcSync };
           } else {
             if (db.certificate_types.some((t) => t.code === code)) {
               throw new Error(`Kode jenis "${code}" sudah digunakan.`);
@@ -121,8 +142,18 @@ export async function POST(req: Request) {
               version: 1,
             };
             db.certificate_types.push(created);
+            const mcSync = ensureMasterCatalog(db);
+            if (!mcSync.products.some((p) => p.code.toUpperCase() === code)) {
+              mcSync.products.push({
+                id: `prod-${crypto.randomUUID().slice(0, 8)}`,
+                code,
+                name,
+                is_active: true,
+              });
+              mcSync.updated_at = now;
+            }
             appendAudit(db, user, "INSERT", "certificate_types", created.id, null, created);
-            return { certificateType: created };
+            return { certificateType: created, master_catalog: mcSync };
           }
         }
 
@@ -292,8 +323,9 @@ export async function POST(req: Request) {
             if (idx === -1) throw new Error(`${label} tidak ditemukan.`);
             const [removed] = list.splice(idx, 1);
             mc.updated_at = now;
+            if (kind === "product") syncCertificateTypesWithProducts(db, now);
             appendAudit(db, user, "DELETE", `master_${listKey}`, id, removed, null);
-            return { master_catalog: mc };
+            return { master_catalog: mc, certificate_types: db.certificate_types };
           }
 
           const code = String(body.code ?? "").trim().toUpperCase();
@@ -315,8 +347,9 @@ export async function POST(req: Request) {
               is_active: body.is_active !== undefined ? Boolean(body.is_active) : before.is_active,
             };
             mc.updated_at = now;
+            if (kind === "product") syncCertificateTypesWithProducts(db, now);
             appendAudit(db, user, "UPDATE", `master_${listKey}`, before.id, before, list[idx]);
-            return { master_catalog: mc };
+            return { master_catalog: mc, certificate_types: db.certificate_types };
           }
 
           if (list.some((item) => item.code.toLowerCase() === code.toLowerCase())) {
@@ -330,8 +363,9 @@ export async function POST(req: Request) {
           };
           list.push(created);
           mc.updated_at = now;
+          if (kind === "product") syncCertificateTypesWithProducts(db, now);
           appendAudit(db, user, "INSERT", `master_${listKey}`, created.id, null, created);
-          return { master_catalog: mc };
+          return { master_catalog: mc, certificate_types: db.certificate_types };
         }
 
         if (kind === "inspector") {
@@ -387,12 +421,13 @@ export async function POST(req: Request) {
         if (kind === "reset_master_catalog") {
           const defaults = createDefaultMasterCatalog();
           db.master_catalog = defaults;
+          syncCertificateTypesWithProducts(db, now);
           appendAudit(db, user, "UPDATE", "master_catalog", "1", null, {
             reset: true,
             products: defaults.products.length,
             inspectors: defaults.inspectors.length,
           });
-          return { master_catalog: defaults };
+          return { master_catalog: defaults, certificate_types: db.certificate_types };
         }
 
         throw new Error("Jenis master data tidak valid.");

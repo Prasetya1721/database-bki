@@ -190,7 +190,10 @@ function OrderPageInner() {
       data.companies.find((c) => c.status === "aktif");
     setNewSubForm({
       company_id: defaultCo?.id || "",
-      certificate_type_id: data.certificate_types[0]?.id || "",
+      certificate_type_id:
+        data.certificate_types.find((t) => t.is_active)?.id ||
+        data.certificate_types[0]?.id ||
+        "",
       type: "BARU",
       renewal_of_certificate_id: "",
       object_description: "",
@@ -280,7 +283,10 @@ function OrderPageInner() {
     const defaultCo = data!.companies.find((c) => c.status === "aktif");
     setNewSubForm({
       company_id: defaultCo?.id || "",
-      certificate_type_id: data!.certificate_types[0]?.id || "",
+      certificate_type_id:
+        data!.certificate_types.find((t) => t.is_active)?.id ||
+        data!.certificate_types[0]?.id ||
+        "",
       type: "BARU",
       renewal_of_certificate_id: "",
       object_description: "",

@@ -424,11 +424,17 @@ function CertificatesRegistryInner() {
             className="h-10 rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
           >
             <option value="all">Semua Jenis</option>
-            {data.certificate_types.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
+            {data.certificate_types
+              .filter(
+                (t) =>
+                  t.is_active ||
+                  data.certificates.some((c) => c.certificate_type_id === t.id)
+              )
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.code} — {t.name}
+                </option>
+              ))}
           </select>
 
           <select
@@ -852,11 +858,15 @@ function CertificatesRegistryInner() {
                 }}
                 className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
               >
-                {data.certificate_types.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.code} — {t.name}
-                  </option>
-                ))}
+                {data.certificate_types
+                  .filter(
+                    (t) => t.is_active || t.id === editForm.certificate_type_id
+                  )
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.code} — {t.name}
+                    </option>
+                  ))}
               </select>
             </div>
 
@@ -864,9 +874,24 @@ function CertificatesRegistryInner() {
               <CertificateNumberBuilder
                 key={editingCert?.id ?? "edit-cert"}
                 value={editForm.certificate_number}
-                onChange={(nextVal) =>
-                  setEditForm({ ...editForm, certificate_number: nextVal })
-                }
+                onChange={(nextVal) => {
+                  const pkc = parsePkcNumberParts(nextVal);
+                  const matchedType = pkc?.eCode
+                    ? data.certificate_types.find(
+                        (t) =>
+                          t.is_active &&
+                          t.code.toUpperCase() ===
+                            pkc.eCode.trim().toUpperCase()
+                      )
+                    : undefined;
+                  setEditForm({
+                    ...editForm,
+                    certificate_number: nextVal,
+                    ...(matchedType
+                      ? { certificate_type_id: matchedType.id }
+                      : {}),
+                  });
+                }}
                 certificateTypeCode={
                   data.certificate_types.find(
                     (t) => t.id === editForm.certificate_type_id

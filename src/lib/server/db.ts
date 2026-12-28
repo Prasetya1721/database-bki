@@ -19,7 +19,10 @@ import {
   ReminderChannel,
   ReminderRecord,
 } from "../types";
-import { ensureMasterCatalog } from "../master-catalog-defaults";
+import {
+  ensureMasterCatalog,
+  syncCertificateTypesWithProducts,
+} from "../master-catalog-defaults";
 import { createSeedDatabase } from "./seed";
 import { broadcastRealtime } from "./events";
 import {
@@ -65,14 +68,19 @@ async function ensureDirs() {
 
 export async function readDb(): Promise<CertTrackDatabase> {
   if (isMysqlConfigured()) {
-    return readMysqlDb();
+    const db = await readMysqlDb();
+    syncCertificateTypesWithProducts(db);
+    return db;
   }
   if (isSupabaseConfigured()) {
-    return readSupabaseDb();
+    const db = await readSupabaseDb();
+    syncCertificateTypesWithProducts(db);
+    return db;
   }
   if (IS_SERVERLESS && globalForDb.__certtrackDb) {
     ensureDevPortalConfig(globalForDb.__certtrackDb);
     ensureMasterCatalog(globalForDb.__certtrackDb);
+    syncCertificateTypesWithProducts(globalForDb.__certtrackDb);
     return globalForDb.__certtrackDb;
   }
   await ensureDirs();
@@ -81,12 +89,14 @@ export async function readDb(): Promise<CertTrackDatabase> {
     const parsed = JSON.parse(raw) as CertTrackDatabase;
     ensureDevPortalConfig(parsed);
     ensureMasterCatalog(parsed);
+    syncCertificateTypesWithProducts(parsed);
     if (IS_SERVERLESS) globalForDb.__certtrackDb = parsed;
     return parsed;
   } catch {
     const seeded = createSeedDatabase();
     ensureDevPortalConfig(seeded);
     ensureMasterCatalog(seeded);
+    syncCertificateTypesWithProducts(seeded);
     if (IS_SERVERLESS) globalForDb.__certtrackDb = seeded;
     await fs.writeFile(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
     return seeded;
@@ -102,21 +112,26 @@ export async function mutateDb<T>(
     summary?: string;
   }
 ): Promise<T> {
+  const wrappedMutator = async (targetDb: CertTrackDatabase): Promise<T> => {
+    syncCertificateTypesWithProducts(targetDb);
+    return await mutator(targetDb);
+  };
+
   const task = writeQueue.then(async () => {
     let result: T;
     let db: CertTrackDatabase;
 
     if (isMysqlConfigured()) {
-      const mysqlRes = await mutateMysqlDb(mutator);
+      const mysqlRes = await mutateMysqlDb(wrappedMutator);
       result = mysqlRes.result;
       db = mysqlRes.db;
     } else if (isSupabaseConfigured()) {
-      const sbRes = await mutateSupabaseDb(mutator);
+      const sbRes = await mutateSupabaseDb(wrappedMutator);
       result = sbRes.result;
       db = sbRes.db;
     } else {
       db = await readDb();
-      result = await mutator(db);
+      result = await wrappedMutator(db);
       if (IS_SERVERLESS) {
         globalForDb.__certtrackDb = db;
       }

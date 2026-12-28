@@ -48,6 +48,9 @@ export function getPkcTypeDefaults(typeCode?: string | null): {
   pCode: string;
 } {
   const key = (typeCode ?? "").trim().toUpperCase();
+  if (/^E\d+[A-Z0-9]*$/i.test(key)) {
+    return { eCode: key, lCode: "L11", pCode: "P8" };
+  }
   return PKC_TYPE_DEFAULTS[key] ?? { eCode: "E06", lCode: "L11", pCode: "P8" };
 }
 

@@ -37,7 +37,12 @@ import {
 import { CertificateNumberBuilder } from "@/components/certificates/CertificateNumberBuilder";
 import { InspectorSelectInput } from "@/components/certificates/InspectorSelectInput";
 import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
-import { resolveLatestRegisterNo } from "@/lib/certificate-numbering";
+import {
+  formatPkcNumber,
+  getPkcTypeDefaults,
+  parsePkcNumberParts,
+  resolveLatestRegisterNo,
+} from "@/lib/certificate-numbering";
 import { hasPermission } from "@/lib/rbac";
 import { DocCategory, ReminderChannel } from "@/lib/types";
 
@@ -55,6 +60,7 @@ export default function CertificateDetailPage() {
 
   // Form edit
   const [editForm, setEditForm] = useState({
+    certificate_type_id: "",
     register_no: "",
     inspector_name: "",
     certificate_number: "",
@@ -251,6 +257,7 @@ export default function CertificateDetailPage() {
       cert.company_id
     );
     setEditForm({
+      certificate_type_id: cert.certificate_type_id,
       register_no: cert.register_no?.trim() || fallbackReg,
       inspector_name: cert.inspector_name ?? "",
       certificate_number: cert.certificate_number,
@@ -600,16 +607,77 @@ export default function CertificateDetailPage() {
                   <form onSubmit={saveEdit} className="space-y-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                       <div className="sm:col-span-2">
+                        <label className="block text-xs font-medium text-[var(--gray-700)]">
+                          Jenis Sertifikasi{" "}
+                          <span className="text-[var(--danger)]">*</span>
+                        </label>
+                        <select
+                          required
+                          value={editForm.certificate_type_id}
+                          onChange={(e) => {
+                            const nextTypeId = e.target.value;
+                            const t = data.certificate_types.find(
+                              (x) => x.id === nextTypeId
+                            );
+                            const pkc = parsePkcNumberParts(
+                              editForm.certificate_number
+                            );
+                            const defaults = getPkcTypeDefaults(t?.code);
+                            setEditForm({
+                              ...editForm,
+                              certificate_type_id: nextTypeId,
+                              certificate_number: pkc
+                                ? formatPkcNumber({
+                                    ...pkc,
+                                    eCode: defaults.eCode,
+                                    lCode: defaults.lCode,
+                                    pCode: defaults.pCode,
+                                  })
+                                : editForm.certificate_number,
+                            });
+                          }}
+                          className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
+                        >
+                          {data.certificate_types
+                            .filter(
+                              (t) =>
+                                t.is_active ||
+                                t.id === editForm.certificate_type_id
+                            )
+                            .map((t) => (
+                              <option key={t.id} value={t.id}>
+                                {t.code} — {t.name}
+                              </option>
+                            ))}
+                        </select>
+                      </div>
+                      <div className="sm:col-span-2">
                         <CertificateNumberBuilder
                           key={cert.id}
                           value={editForm.certificate_number}
-                          onChange={(nextVal) =>
+                          onChange={(nextVal) => {
+                            const pkc = parsePkcNumberParts(nextVal);
+                            const matchedType = pkc?.eCode
+                              ? data.certificate_types.find(
+                                  (t) =>
+                                    t.is_active &&
+                                    t.code.toUpperCase() ===
+                                      pkc.eCode.trim().toUpperCase()
+                                )
+                              : undefined;
                             setEditForm({
                               ...editForm,
                               certificate_number: nextVal,
-                            })
+                              ...(matchedType
+                                ? { certificate_type_id: matchedType.id }
+                                : {}),
+                            });
+                          }}
+                          certificateTypeCode={
+                            data.certificate_types.find(
+                              (t) => t.id === editForm.certificate_type_id
+                            )?.code ?? certType?.code
                           }
-                          certificateTypeCode={certType?.code}
                           issueDate={editForm.issue_date}
                           existingDbNumbers={data.certificates
                             .filter((c) => c.id !== cert.id)

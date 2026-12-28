@@ -1,5 +1,6 @@
 import {
   CertTrackDatabase,
+  CertificateType,
   MasterCatalog,
   MasterCompetencyItem,
   MasterDocumentCodeItem,
@@ -322,4 +323,127 @@ export function ensureMasterCatalog(db: CertTrackDatabase): MasterCatalog {
     updated_at: mc.updated_at || defaults.updated_at,
   };
   return db.master_catalog;
+}
+
+/**
+ * Menghasilkan UUID deterministik untuk jenis sertifikasi berbasis kode produk
+ * (E01..E55 -> 30000000-0000-4000-8000-000000000101..0155, kode lain memakai hash heksadesimal).
+ */
+export function getProductCertTypeId(rawCode: string): string {
+  const code = rawCode.trim().toUpperCase();
+  const numMatch = code.match(/^E(\d{1,3})$/);
+  if (numMatch) {
+    const n = parseInt(numMatch[1], 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 900) {
+      return `30000000-0000-4000-8000-${String(100 + n).padStart(12, "0")}`;
+    }
+  }
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < code.length; i++) {
+    const ch = code.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ ch, 0x85ebca6b) >>> 0;
+  }
+  const hex11 =
+    `${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`.slice(
+      0,
+      11
+    );
+  return `30000000-0000-4000-8000-f${hex11}`;
+}
+
+/**
+ * Menyelaraskan daftar `db.certificate_types` dengan `db.master_catalog.products`
+ * sehingga seluruh pilihan "Jenis Sertifikasi" mengikuti Data Produk (E01..E55 + kustom),
+ * sambil tetap menjaga integritas foreign-key data lama bila masih dirujuk.
+ */
+export function syncCertificateTypesWithProducts(
+  db: CertTrackDatabase,
+  nowIso = new Date().toISOString()
+): CertificateType[] {
+  const mc = ensureMasterCatalog(db);
+  const existingTypes = Array.isArray(db.certificate_types)
+    ? db.certificate_types
+    : [];
+  const defaultProfileId = db.reminder_profiles?.[0]?.id ?? null;
+
+  const byCode = new Map<string, CertificateType>();
+  for (const t of existingTypes) {
+    const key = t.code.trim().toUpperCase();
+    if (key && !byCode.has(key)) {
+      byCode.set(key, t);
+    }
+  }
+
+  const productCodes = new Set<string>();
+  const nextTypes: CertificateType[] = [];
+
+  for (const prod of mc.products) {
+    const code = prod.code.trim().toUpperCase();
+    const name = prod.name.trim();
+    if (!code || !name || productCodes.has(code)) continue;
+    productCodes.add(code);
+
+    const existing = byCode.get(code);
+    if (existing) {
+      const changed =
+        existing.code !== code ||
+        existing.name !== name ||
+        existing.is_active !== prod.is_active;
+      nextTypes.push({
+        ...existing,
+        code,
+        name,
+        category: existing.category || "Produk Sertifikat",
+        description: existing.description || name,
+        is_active: prod.is_active,
+        updated_at: changed ? nowIso : existing.updated_at,
+      });
+    } else {
+      nextTypes.push({
+        id: getProductCertTypeId(code),
+        code,
+        name,
+        category: "Produk Sertifikat",
+        description: name,
+        default_validity_months: 12,
+        has_periodic_inspection: true,
+        inspection_interval_months: 12,
+        expiring_threshold_days: 90,
+        required_documents: [
+          {
+            key: "surat_permohonan",
+            label: "Surat Permohonan Resmi",
+            required: true,
+          },
+        ],
+        reminder_profile_id: defaultProfileId,
+        is_active: prod.is_active,
+        created_at: nowIso,
+        updated_at: nowIso,
+        version: 1,
+      });
+    }
+  }
+
+  // Pertahankan jenis sertifikasi lama hanya jika masih dipakai di sertifikat/permintaan/order
+  const referencedIds = new Set<string>();
+  for (const c of db.certificates ?? []) referencedIds.add(c.certificate_type_id);
+  for (const s of db.submissions ?? []) referencedIds.add(s.certificate_type_id);
+  for (const o of db.orders ?? []) referencedIds.add(o.certificate_type_id);
+
+  for (const t of existingTypes) {
+    const code = t.code.trim().toUpperCase();
+    if (productCodes.has(code)) continue;
+    if (!referencedIds.has(t.id)) continue;
+    nextTypes.push({
+      ...t,
+      is_active: false,
+      updated_at: t.is_active ? nowIso : t.updated_at,
+    });
+  }
+
+  db.certificate_types = nextTypes;
+  return nextTypes;
 }

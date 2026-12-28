@@ -63,13 +63,16 @@ export default function ImportCertificatesPage() {
   }
 
   function downloadTemplate() {
+    const activeTypes = data!.certificate_types.filter((t) => t.is_active);
+    const code1 = activeTypes[0]?.code || "E01";
+    const code2 = activeTypes[5]?.code || activeTypes[1]?.code || "E06";
     const sample = [
       {
         kode_perusahaan: data!.companies[0]?.code || "CUST-PTK-001",
         nama_perusahaan:
           data!.companies[0]?.name || "PT Sawit Khatulistiwa Nusantara",
-        kode_jenis: data!.certificate_types[0]?.code || "K3",
-        nomor_sertifikat: "BKI-PTK/K3/2026/0901",
+        kode_jenis: code1,
+        nomor_sertifikat: `07001-03-PKC/1009/${code1}-L11/P8/2026`,
         objek: "Instalasi Pengolahan Air Bersih & Boiler",
         lokasi: "Kubu Raya, Kalimantan Barat",
         tanggal_terbit: "2026-06-01",
@@ -79,9 +82,9 @@ export default function ImportCertificatesPage() {
         kode_perusahaan: data!.companies[1]?.code || "CUST-PTK-002",
         nama_perusahaan:
           data!.companies[1]?.name || "PT Terminal Logistik Kapuas",
-        kode_jenis: data!.certificate_types[1]?.code || "PETIR",
-        nomor_sertifikat: "BKI-PTK/PTR/2026/0902",
-        objek: "Penyalur Petir Gudang Logistik A",
+        kode_jenis: code2,
+        nomor_sertifikat: `07002-03-PKC/1009/${code2}-L11/P8/2026`,
+        objek: "Pompa & Kompresor Area Terminal",
         lokasi: "Pontianak Kota",
         tanggal_terbit: "2026-07-15",
         berlaku_sampai: "2027-07-15",

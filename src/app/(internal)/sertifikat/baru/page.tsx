@@ -235,8 +235,9 @@ function NewCertificateFormInner() {
       return;
     }
 
-    if (data.certificate_types[0]) {
-      const firstType = data.certificate_types[0];
+    const activeTypes = data.certificate_types.filter((t) => t.is_active);
+    const firstType = activeTypes[0] ?? data.certificate_types[0];
+    if (firstType) {
       const months = firstType.default_validity_months ?? 12;
       const chosenCompany =
         preCompanyId ||
@@ -446,7 +447,7 @@ function NewCertificateFormInner() {
     const cType = data!.certificate_types.find(
       (t) => t.id === first.certificate_type_id
     );
-    const code = cType?.code || "K3";
+    const code = cType?.code || "E01";
     const year = (first.issue_date || today).slice(0, 4) || "2026";
     const seedTemplate = `BKI-PTK/${code}/${year}/0001`;
     const resolved = resolveLatestAvailableNumber(
@@ -1011,7 +1012,9 @@ function NewCertificateFormInner() {
                       className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] bg-white px-3 text-sm"
                     >
                       {data.certificate_types
-                        .filter((t) => t.is_active)
+                        .filter(
+                          (t) => t.is_active || t.id === item.certificate_type_id
+                        )
                         .map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.code} — {t.name}
@@ -1043,9 +1046,24 @@ function NewCertificateFormInner() {
                       return (
                         <CertificateNumberBuilder
                           value={item.certificate_number}
-                          onChange={(nextVal) =>
-                            updateItem(idx, { certificate_number: nextVal })
-                          }
+                          onChange={(nextVal) => {
+                            const pkc = parsePkcNumberParts(nextVal);
+                            const matchedType = pkc?.eCode
+                              ? data.certificate_types.find(
+                                  (t) =>
+                                    t.is_active &&
+                                    t.code.toUpperCase() ===
+                                      pkc.eCode.trim().toUpperCase()
+                                )
+                              : undefined;
+                            updateItem(idx, {
+                              certificate_number: nextVal,
+                              ...(matchedType &&
+                              matchedType.id !== item.certificate_type_id
+                                ? { certificate_type_id: matchedType.id }
+                                : {}),
+                            });
+                          }}
                           certificateTypeCode={cType?.code}
                           issueDate={item.issue_date}
                           existingDbNumbers={existingDbNumbers}

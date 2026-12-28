@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
 import { computeExpectedStatus, todayWibStr } from "../date-wib";
-import { createDefaultMasterCatalog } from "../master-catalog-defaults";
+import {
+  createDefaultMasterCatalog,
+  getProductCertTypeId,
+} from "../master-catalog-defaults";
 import { CertTrackDatabase } from "../types";
 
 export function hashPassword(plain: string): string {
@@ -17,14 +20,6 @@ export function createSeedDatabase(): CertTrackDatabase {
 
   const RP_STANDARD = "20000000-0000-4000-8000-000000000001";
   const RP_SHORT = "20000000-0000-4000-8000-000000000002";
-
-  const CT = {
-    k3: "30000000-0000-4000-8000-000000000001",
-    petir: "30000000-0000-4000-8000-000000000002",
-    bejana: "30000000-0000-4000-8000-000000000003",
-    listrik: "30000000-0000-4000-8000-000000000004",
-    angkat: "30000000-0000-4000-8000-000000000005",
-  };
 
   const CO = {
     wilmar: "40000000-0000-4000-8000-000000000007",
@@ -195,115 +190,29 @@ export function createSeedDatabase(): CertTrackDatabase {
     },
   ];
 
-  const certificate_types = [
-    {
-      id: CT.k3,
-      code: "K3",
-      name: "Sertifikasi K3 Umum & Lingkungan Kerja",
-      category: "K3",
-      description:
-        "Pemeriksaan dan sertifikasi Keselamatan dan Kesehatan Kerja pada fasilitas operasional perusahaan.",
-      default_validity_months: 12,
-      has_periodic_inspection: true,
-      inspection_interval_months: 12,
-      expiring_threshold_days: 90,
-      required_documents: [
-        { key: "surat_permohonan", label: "Surat Permohonan Resmi", required: true },
-        { key: "denah_fasilitas", label: "Denah Fasilitas / Area Kerja", required: true },
-        { key: "sertifikat_sebelumnya", label: "Sertifikat Periode Sebelumnya", required: false },
-      ],
-      reminder_profile_id: RP_STANDARD,
-      is_active: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-      version: 1,
-    },
-    {
-      id: CT.petir,
-      code: "PETIR",
-      name: "Penangkal Petir & Sistem Pembumian",
-      category: "Proteksi Petir",
-      description:
-        "Inspeksi dan sertifikasi instalasi penyalur petir serta pengukuran tahanan pembumian.",
-      default_validity_months: 12,
-      has_periodic_inspection: true,
-      inspection_interval_months: 12,
-      expiring_threshold_days: 90,
-      required_documents: [
-        { key: "gambar_instalasi", label: "Gambar Instalasi Penyalur Petir", required: true },
-        { key: "data_ukur_grounding", label: "Hasil Pengukuran Grounding Awal", required: false },
-      ],
-      reminder_profile_id: RP_STANDARD,
-      is_active: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-      version: 1,
-    },
-    {
-      id: CT.bejana,
-      code: "BEJANA",
-      name: "Bejana Tekan & Tangki Timbun",
-      category: "Peralatan Tekan",
-      description:
-        "Pengujian berkala integritas bejana tekan, boiler industri, dan tangki penyimpanan bertekanan.",
-      default_validity_months: 24,
-      has_periodic_inspection: true,
-      inspection_interval_months: 12,
-      expiring_threshold_days: 90,
-      required_documents: [
-        { key: "datasheet_bejana", label: "Spesifikasi Teknis / Datasheet", required: true },
-        { key: "laporan_ndt", label: "Laporan Pengujian NDT Sebelumnya", required: false },
-      ],
-      reminder_profile_id: RP_SHORT,
-      is_active: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-      version: 1,
-    },
-    {
-      id: CT.listrik,
-      code: "LISTRIK",
-      name: "Instalasi Listrik Industri",
-      category: "Kelistrikan",
-      description:
-        "Pemeriksaan kelayakan instalasi daya, panel distribusi utama, dan sistem proteksi arus.",
-      default_validity_months: 12,
-      has_periodic_inspection: true,
-      inspection_interval_months: 12,
-      expiring_threshold_days: 90,
-      required_documents: [
-        { key: "single_line", label: "Single Line Diagram (SLD)", required: true },
-      ],
-      reminder_profile_id: RP_STANDARD,
-      is_active: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-      version: 1,
-    },
-    {
-      id: CT.angkat,
-      code: "PAA",
-      name: "Pesawat Angkat & Angkut (Crane / Forklift)",
-      category: "Mekanik",
-      description:
-        "Sertifikasi kelayakan operasi crane darat, hoist gudang, dan forklift area pabrik.",
-      default_validity_months: 12,
-      has_periodic_inspection: true,
-      inspection_interval_months: 12,
-      expiring_threshold_days: 90,
-      required_documents: [
-        { key: "manual_alat", label: "Buku Manual & Kapasitas Beban", required: true },
-        { key: "sertifikat_operator", label: "Sertifikat Operator Alat", required: false },
-      ],
-      reminder_profile_id: RP_STANDARD,
-      is_active: true,
-      created_at: nowIso,
-      updated_at: nowIso,
-      version: 1,
-    },
-  ];
+  const masterCatalog = createDefaultMasterCatalog();
 
-  // Pertahankan 5 sertifikat uji PT. WILMAR CAHAYA INDONESIA TBK
+  const certificate_types = masterCatalog.products.map((prod) => ({
+    id: getProductCertTypeId(prod.code),
+    code: prod.code,
+    name: prod.name,
+    category: "Produk Sertifikat",
+    description: prod.name,
+    default_validity_months: 12,
+    has_periodic_inspection: true,
+    inspection_interval_months: 12,
+    expiring_threshold_days: 90,
+    required_documents: [
+      { key: "surat_permohonan", label: "Surat Permohonan Resmi", required: true },
+    ],
+    reminder_profile_id: RP_STANDARD,
+    is_active: prod.is_active,
+    created_at: nowIso,
+    updated_at: nowIso,
+    version: 1,
+  }));
+
+  // Pertahankan 5 sertifikat uji PT. WILMAR CAHAYA INDONESIA TBK (E06)
   const wilmarCerts = [
     {
       id: "50000000-0000-4000-8000-000000000013",
@@ -330,7 +239,7 @@ export function createSeedDatabase(): CertTrackDatabase {
     return {
       id: item.id,
       company_id: CO.wilmar,
-      certificate_type_id: CT.angkat,
+      certificate_type_id: getProductCertTypeId("E06"),
       register_no: "478",
       certificate_number: item.certificate_number,
       object_description: "HOIST CRANE",
@@ -393,7 +302,7 @@ export function createSeedDatabase(): CertTrackDatabase {
       portal_base_url: "https://portal-komersil.vercel.app",
       default_ao_contact: "BKI Komersil Pontianak (0561-734123)",
     },
-    master_catalog: createDefaultMasterCatalog(),
+    master_catalog: masterCatalog,
     sequences: {
       submission: 1,
       order: 1,

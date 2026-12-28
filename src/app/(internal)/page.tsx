@@ -362,11 +362,10 @@ export default function DashboardPage() {
 
   const maxMonthly = Math.max(1, ...monthlyExpiry.map((m) => m.total));
 
-  // Distribusi per jenis sertifikasi
+  // Distribusi per jenis sertifikasi (hanya tampilkan jenis yang memiliki sertifikat aktif)
   const byCertType = useMemo(() => {
     if (!data) return [];
     return data.certificate_types
-      .filter((t) => t.is_active)
       .map((t) => ({
         id: t.id,
         name: t.name,
@@ -378,6 +377,7 @@ export default function DashboardPage() {
             c.status !== "DICABUT"
         ).length,
       }))
+      .filter((x) => x.count > 0)
       .sort((a, b) => b.count - a.count);
   }, [data]);
 
@@ -1352,31 +1352,37 @@ export default function DashboardPage() {
           </p>
 
           <div className="mt-4 space-y-3.5">
-            {byCertType.map((item) => {
-              const totalActive = Math.max(
-                1,
-                byCertType.reduce((acc, x) => acc + x.count, 0)
-              );
-              const pct = Math.round((item.count / totalActive) * 100);
-              return (
-                <div key={item.id}>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[var(--gray-700)] truncate pr-2">
-                      {item.name}
-                    </span>
-                    <span className="font-semibold text-[var(--gray-900)] tabular-nums shrink-0">
-                      {item.count}
-                    </span>
+            {byCertType.length === 0 ? (
+              <p className="text-xs text-[var(--gray-500)] py-4 text-center">
+                Belum ada sertifikat aktif tercatat.
+              </p>
+            ) : (
+              byCertType.map((item) => {
+                const totalActive = Math.max(
+                  1,
+                  byCertType.reduce((acc, x) => acc + x.count, 0)
+                );
+                const pct = Math.round((item.count / totalActive) * 100);
+                return (
+                  <div key={item.id}>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[var(--gray-700)] truncate pr-2">
+                        {item.code} — {item.name}
+                      </span>
+                      <span className="font-semibold text-[var(--gray-900)] tabular-nums shrink-0">
+                        {item.count}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[var(--gray-100)]">
+                      <div
+                        style={{ width: `${pct}%` }}
+                        className="h-full rounded-full bg-[var(--brand-cyan-500)]"
+                      />
+                    </div>
                   </div>
-                  <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[var(--gray-100)]">
-                    <div
-                      style={{ width: `${pct}%` }}
-                      className="h-full rounded-full bg-[var(--brand-cyan-500)]"
-                    />
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </section>
       </div>

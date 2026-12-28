@@ -12,7 +12,7 @@ interface RegisterNoInputProps {
 }
 
 /**
- * Input kolom `No.` (No. Register) yang otomatis menawarkan nomor terakhir
+ * Input kolom `No.` (No. Urut) yang otomatis menawarkan no. urut terakhir
  * serta shortcut +1 untuk mempercepat pengisian/pengeditan sertifikat.
  */
 export function RegisterNoInput({
@@ -29,7 +29,7 @@ export function RegisterNoInput({
     <div>
       <div className="flex items-center justify-between gap-2">
         <label className="block text-xs font-medium text-[var(--gray-700)]">
-          No. / No. Register
+          No.
         </label>
         {cleanLatest && (
           <div className="flex items-center gap-2 text-[11px]">
@@ -47,7 +47,7 @@ export function RegisterNoInput({
                 type="button"
                 onClick={() => onChange(nextReg)}
                 className="font-medium text-[var(--gray-600)] hover:text-[#0B4A9E] hover:underline cursor-pointer"
-                title="Naikkan +1 dari nomor terakhir"
+                title="Naikkan +1 dari no. urut terakhir"
               >
                 +1 ({nextReg})
               </button>
@@ -61,7 +61,7 @@ export function RegisterNoInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={
           placeholder ??
-          (cleanLatest ? `Otomatis terakhir: ${cleanLatest}` : "Misal: 478")
+          (cleanLatest ? `Otomatis no. urut terakhir: ${cleanLatest}` : "Misal: 478")
         }
         className="mt-1 h-10 w-full rounded-[var(--radius-md)] border border-[var(--gray-300)] px-3 text-sm tabular-nums"
       />

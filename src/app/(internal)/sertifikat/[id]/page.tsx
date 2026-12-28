@@ -750,9 +750,7 @@ export default function CertificateDetailPage() {
                 ) : (
                   <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2 text-sm">
                     <div>
-                      <dt className="text-xs text-[var(--gray-500)]">
-                        No. / No. Register
-                      </dt>
+                      <dt className="text-xs text-[var(--gray-500)]">No.</dt>
                       <dd className="mt-0.5 font-medium text-[var(--gray-900)] tabular-nums">
                         {cert.register_no || "—"}
                       </dd>

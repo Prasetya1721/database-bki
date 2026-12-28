@@ -1069,8 +1069,8 @@ function NewCertificateFormInner() {
                     latestRegisterNo={latestRegisterNo}
                     hint={
                       latestRegisterNo
-                        ? `Otomatis terisi nomor terakhir (${latestRegisterNo}) jika tersedia; dapat diubah manual.`
-                        : "Opsional — ditampilkan di kolom No. pada tabel registri."
+                        ? `Otomatis terisi no. urut terakhir (${latestRegisterNo}) jika tersedia; dapat diubah manual.`
+                        : "Opsional — no. urut ditampilkan di kolom No. pada tabel."
                     }
                   />
 

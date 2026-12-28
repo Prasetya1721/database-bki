@@ -35,6 +35,7 @@ import {
   todayWibStr,
 } from "@/lib/date-wib";
 import { CertificateNumberBuilder } from "@/components/certificates/CertificateNumberBuilder";
+import { InspectorSelectInput } from "@/components/certificates/InspectorSelectInput";
 import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
 import { resolveLatestRegisterNo } from "@/lib/certificate-numbering";
 import { hasPermission } from "@/lib/rbac";
@@ -55,6 +56,7 @@ export default function CertificateDetailPage() {
   // Form edit
   const [editForm, setEditForm] = useState({
     register_no: "",
+    inspector_name: "",
     certificate_number: "",
     object_description: "",
     location: "",
@@ -250,6 +252,7 @@ export default function CertificateDetailPage() {
     );
     setEditForm({
       register_no: cert.register_no?.trim() || fallbackReg,
+      inspector_name: cert.inspector_name ?? "",
       certificate_number: cert.certificate_number,
       object_description: cert.object_description ?? "",
       location: cert.location ?? "",
@@ -611,6 +614,7 @@ export default function CertificateDetailPage() {
                           existingDbNumbers={data.certificates
                             .filter((c) => c.id !== cert.id)
                             .map((c) => c.certificate_number)}
+                          masterCatalog={data.master_catalog}
                         />
                       </div>
                       <RegisterNoInput
@@ -626,7 +630,7 @@ export default function CertificateDetailPage() {
                           cert.company_id
                         )}
                       />
-                      <div className="sm:col-span-2">
+                      <div>
                         <label className="block text-xs font-medium text-[var(--gray-700)]">
                           Account Officer
                         </label>
@@ -649,6 +653,18 @@ export default function CertificateDetailPage() {
                               </option>
                             ))}
                         </select>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <InspectorSelectInput
+                          value={editForm.inspector_name}
+                          onChange={(nextVal) =>
+                            setEditForm({
+                              ...editForm,
+                              inspector_name: nextVal,
+                            })
+                          }
+                          inspectors={data.master_catalog?.inspectors ?? []}
+                        />
                       </div>
                       <div className="sm:col-span-2">
                         <label className="block text-xs font-medium text-[var(--gray-700)]">
@@ -739,6 +755,14 @@ export default function CertificateDetailPage() {
                       </dt>
                       <dd className="mt-0.5 font-medium text-[var(--gray-900)] tabular-nums">
                         {cert.register_no || "—"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-xs text-[var(--gray-500)]">
+                        Inspektur Pelaksana
+                      </dt>
+                      <dd className="mt-0.5 font-medium text-[var(--gray-900)]">
+                        {cert.inspector_name || "—"}
                       </dd>
                     </div>
                     <div>

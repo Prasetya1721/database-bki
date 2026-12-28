@@ -50,6 +50,9 @@ export async function POST(req: Request) {
     typeId: String(item.certificate_type_id ?? body.certificate_type_id ?? "").trim(),
     certNumber: String(item.certificate_number ?? "").trim(),
     registerNo: item.register_no ? String(item.register_no).trim() : null,
+    inspectorName: item.inspector_name
+      ? String(item.inspector_name).trim()
+      : null,
     objectDescription: item.object_description
       ? String(item.object_description).trim()
       : null,
@@ -159,6 +162,7 @@ export async function POST(req: Request) {
             company_id: item.companyId,
             certificate_type_id: item.typeId,
             register_no: item.registerNo,
+            inspector_name: item.inspectorName,
             certificate_number: item.certNumber,
             object_description: item.objectDescription,
             keterangan: item.keterangan,

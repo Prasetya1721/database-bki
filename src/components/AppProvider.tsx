@@ -21,6 +21,7 @@ import {
   Company,
   Followup,
   FollowupLog,
+  MasterCatalog,
   NotificationItem,
   Order,
   OrderStatusHistory,
@@ -56,6 +57,7 @@ export interface BootstrapData {
   notifications: NotificationItem[];
   audit_logs: AuditLog[];
   app_settings: AppSettings;
+  master_catalog?: MasterCatalog;
 }
 
 interface ToastMessage {

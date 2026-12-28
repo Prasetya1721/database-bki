@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
+  Database,
   FileBadge2,
   Inbox,
   LayoutDashboard,
@@ -41,6 +42,7 @@ const NAV_ITEMS = [
   { href: "/order?tab=po", label: "PO Customer", Icon: ReceiptText },
   { href: "/order?tab=orders", label: "Order", Icon: ClipboardList },
   { href: "/laporan", label: "Laporan", Icon: BarChart3 },
+  { href: "/master-data", label: "Master Data", Icon: Database },
   { href: "/pengaturan", label: "Pengaturan", Icon: Settings },
 ];
 

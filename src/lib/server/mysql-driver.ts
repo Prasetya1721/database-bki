@@ -3,11 +3,13 @@ import path from "node:path";
 import mysql, { Pool, PoolConnection, RowDataPacket } from "mysql2/promise";
 import {
   CertTrackDatabase,
+  MasterCatalog,
   PortalAccessScope,
   PortalRole,
   StaffRole,
   UserStatus,
 } from "../types";
+import { ensureMasterCatalog } from "../master-catalog-defaults";
 import { ensureDevPortalConfig } from "./portal-bridge";
 import { createSeedDatabase } from "./seed";
 
@@ -100,6 +102,9 @@ async function ensureSchemaReady(pool: Pool): Promise<void> {
       for (const stmt of statements) {
         await pool.query(stmt);
       }
+      await pool
+        .query("ALTER TABLE certificates ADD COLUMN inspector_name VARCHAR(200) NULL AFTER register_no")
+        .catch(() => {});
     })();
   }
   return globalForMysql.__certtrackMysqlSchemaReady;
@@ -381,6 +386,7 @@ const TABLE_SPECS = {
       "company_id",
       "certificate_type_id",
       "register_no",
+      "inspector_name",
       "certificate_number",
       "object_description",
       "keterangan",
@@ -410,6 +416,7 @@ const TABLE_SPECS = {
       r.company_id,
       r.certificate_type_id,
       r.register_no ?? null,
+      r.inspector_name ?? null,
       r.certificate_number,
       r.object_description ?? null,
       r.keterangan ?? null,
@@ -919,6 +926,15 @@ async function syncSingletons(conn: PoolConnection, db: CertTrackDatabase) {
       db.sequences.order_history,
     ]
   );
+
+  const mc = ensureMasterCatalog(db);
+  await upsertRow(
+    conn,
+    "master_catalog",
+    "id",
+    ["id", "catalog_json", "updated_at"],
+    [1, JSON.stringify(mc), mc.updated_at]
+  );
 }
 
 async function loadAllFromMysql(
@@ -954,6 +970,7 @@ async function loadAllFromMysql(
     [settingsRows],
     [devCfgRows],
     [seqRows],
+    [masterRows],
   ] = await Promise.all([
     queryable.query<RowDataPacket[]>("SELECT * FROM portal_users"),
     queryable.query<RowDataPacket[]>("SELECT * FROM portal_invitations"),
@@ -974,11 +991,13 @@ async function loadAllFromMysql(
     queryable.query<RowDataPacket[]>("SELECT * FROM app_settings WHERE id = 1"),
     queryable.query<RowDataPacket[]>("SELECT * FROM dev_portal_config WHERE id = 1"),
     queryable.query<RowDataPacket[]>("SELECT * FROM app_sequences WHERE id = 1"),
+    queryable.query<RowDataPacket[]>("SELECT * FROM master_catalog WHERE id = 1").catch(() => [[]] as unknown as [RowDataPacket[]]),
   ]);
 
   const sRow = settingsRows[0];
   const dRow = devCfgRows[0];
   const qRow = seqRows[0];
+  const mRow = masterRows[0];
 
   const db: CertTrackDatabase = {
     staff_profiles: staffRows.map((r) => ({
@@ -1108,6 +1127,7 @@ async function loadAllFromMysql(
       company_id: r.company_id,
       certificate_type_id: r.certificate_type_id,
       register_no: r.register_no ?? null,
+      inspector_name: r.inspector_name ?? null,
       certificate_number: r.certificate_number,
       object_description: r.object_description ?? null,
       keterangan: r.keterangan ?? null,
@@ -1302,6 +1322,9 @@ async function loadAllFromMysql(
           portal_base_url: "https://portal.bkikomersil-ptk.id",
           default_ao_contact: "BKI Komersil Pontianak (0561-734123)",
         },
+    master_catalog: mRow
+      ? parseJson<MasterCatalog | undefined>(mRow.catalog_json, undefined)
+      : undefined,
     dev_portal_config: dRow
       ? {
           enabled: toBool(dRow.enabled),
@@ -1340,6 +1363,7 @@ async function loadAllFromMysql(
   };
 
   ensureDevPortalConfig(db);
+  ensureMasterCatalog(db);
   return db;
 }
 

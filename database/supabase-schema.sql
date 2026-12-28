@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS public.certificates (
   company_id TEXT NOT NULL,
   certificate_type_id TEXT NOT NULL,
   register_no TEXT NULL,
+  inspector_name TEXT NULL,
   certificate_number TEXT NOT NULL,
   object_description TEXT NULL,
   keterangan TEXT NULL,
@@ -361,6 +362,15 @@ CREATE TABLE IF NOT EXISTS public.app_sequences (
   audit INTEGER NOT NULL DEFAULT 1,
   order_history INTEGER NOT NULL DEFAULT 1
 );
+
+CREATE TABLE IF NOT EXISTS public.master_catalog (
+  id INTEGER PRIMARY KEY,
+  catalog_json JSONB NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+ALTER TABLE public.certificates
+  ADD COLUMN IF NOT EXISTS inspector_name TEXT NULL;
 
 -- Amankan tabel kredensial & secret agar tidak terbaca oleh kunci publik anon Supabase
 -- (Server Vercel memakai SUPABASE_SERVICE_ROLE_KEY yang otomatis melewati RLS)

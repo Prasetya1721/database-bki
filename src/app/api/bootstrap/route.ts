@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { ensureMasterCatalog } from "@/lib/master-catalog-defaults";
 import { hasPermission } from "@/lib/rbac";
 import { readDb } from "@/lib/server/db";
 import { touchOnlineAccount } from "@/lib/server/presence";
@@ -49,5 +50,6 @@ export async function GET() {
     ),
     audit_logs: hasPermission(user.role, "audit:read") ? db.audit_logs : [],
     app_settings: db.app_settings,
+    master_catalog: ensureMasterCatalog(db),
   });
 }

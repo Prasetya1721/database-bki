@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useAppData } from "@/components/AppProvider";
 import { CertificateNumberBuilder } from "@/components/certificates/CertificateNumberBuilder";
+import { InspectorSelectInput } from "@/components/certificates/InspectorSelectInput";
 import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
 import { Button } from "@/components/ui/Button";
 import {
@@ -56,6 +57,7 @@ interface CertDraftItem {
   key: string;
   certificate_type_id: string;
   register_no: string;
+  inspector_name: string;
   certificate_number: string;
   object_description: string;
   location: string;
@@ -122,6 +124,7 @@ function NewCertificateFormInner() {
       key: "initial-1",
       certificate_type_id: "",
       register_no: "",
+      inspector_name: "",
       certificate_number: DEFAULT_CERT_NUMBER_TEMPLATE,
       object_description: "",
       location: "",
@@ -175,6 +178,7 @@ function NewCertificateFormInner() {
           key: makeItemKey(),
           certificate_type_id: sourceCert.certificate_type_id,
           register_no: defaultReg,
+          inspector_name: sourceCert.inspector_name ?? "",
           certificate_number: nextFromOld || latestFromTemplate,
           object_description: sourceCert.object_description ?? "",
           location: sourceCert.location ?? "",
@@ -214,6 +218,7 @@ function NewCertificateFormInner() {
           key: makeItemKey(),
           certificate_type_id: sourceOrder.certificate_type_id,
           register_no: defaultReg,
+          inspector_name: "",
           certificate_number: defaultOrderCertNo || latestFromTemplate,
           object_description: sourceSubmission?.object_description ?? "",
           location: sourceSubmission?.location ?? "",
@@ -255,6 +260,7 @@ function NewCertificateFormInner() {
           key: makeItemKey(),
           certificate_type_id: firstType.id,
           register_no: defaultReg,
+          inspector_name: "",
           certificate_number: defaultNewCertNo || latestFromTemplate,
           object_description: "",
           location: "",
@@ -392,6 +398,7 @@ function NewCertificateFormInner() {
           key: makeItemKey(),
           certificate_type_id: refItem.certificate_type_id,
           register_no: refItem.register_no || latestRegisterNo,
+          inspector_name: refItem.inspector_name,
           certificate_number: nextNum,
           object_description: refItem.object_description,
           location: refItem.location,
@@ -485,6 +492,7 @@ function NewCertificateFormInner() {
               ...item,
               certificate_type_id: first.certificate_type_id,
               register_no: first.register_no,
+              inspector_name: first.inspector_name,
               location: first.location,
               issue_date: first.issue_date,
               period_years: first.period_years,
@@ -596,6 +604,7 @@ function NewCertificateFormInner() {
               company_id: companyId,
               certificate_type_id: items[0].certificate_type_id,
               register_no: items[0].register_no.trim() || latestRegisterNo || null,
+              inspector_name: items[0].inspector_name.trim() || null,
               certificate_number: items[0].certificate_number.trim(),
               object_description: items[0].object_description,
               location: items[0].location,
@@ -615,6 +624,7 @@ function NewCertificateFormInner() {
               items: items.map((it, idx) => ({
                 certificate_type_id: it.certificate_type_id,
                 register_no: it.register_no.trim() || latestRegisterNo || null,
+                inspector_name: it.inspector_name.trim() || null,
                 certificate_number: it.certificate_number.trim(),
                 object_description: it.object_description,
                 location: it.location,
@@ -1039,6 +1049,7 @@ function NewCertificateFormInner() {
                           certificateTypeCode={cType?.code}
                           issueDate={item.issue_date}
                           existingDbNumbers={existingDbNumbers}
+                          masterCatalog={data.master_catalog}
                           hasError={diag.existsInDb || diag.duplicateInForm}
                           dbMaxSeq={diag.latestPreview?.dbMaxSeq ?? pkcSeqInfo}
                           latestSuggestion={suggestion}
@@ -1195,7 +1206,7 @@ function NewCertificateFormInner() {
                     />
                   </div>
 
-                  <div className="sm:col-span-2">
+                  <div>
                     <label className="block text-xs font-medium text-[var(--gray-700)]">
                       Account Officer Penanggung Jawab
                     </label>
@@ -1213,6 +1224,16 @@ function NewCertificateFormInner() {
                         </option>
                       ))}
                     </select>
+                  </div>
+
+                  <div>
+                    <InspectorSelectInput
+                      value={item.inspector_name}
+                      onChange={(nextVal) =>
+                        updateItem(idx, { inspector_name: nextVal })
+                      }
+                      inspectors={data.master_catalog?.inspectors ?? []}
+                    />
                   </div>
                 </div>
               </div>

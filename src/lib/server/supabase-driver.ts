@@ -1,4 +1,10 @@
-import { CertTrackDatabase, PortalSyncEntity, PortalSyncMode } from "../types";
+import {
+  CertTrackDatabase,
+  MasterCatalog,
+  PortalSyncEntity,
+  PortalSyncMode,
+} from "../types";
+import { ensureMasterCatalog } from "../master-catalog-defaults";
 import { ensureDevPortalConfig } from "./portal-bridge";
 import { createSeedDatabase } from "./seed";
 
@@ -64,11 +70,34 @@ async function upsertRows(
   // Chunk per 200 baris agar tetap aman di bawah batas ukuran payload PostgREST
   for (let i = 0; i < rows.length; i += 200) {
     const slice = rows.slice(i, i + 200);
-    await sbFetch<unknown>(`${table}?on_conflict=${onConflict}`, {
-      method: "POST",
-      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-      body: JSON.stringify(slice),
-    });
+    try {
+      await sbFetch<unknown>(`${table}?on_conflict=${onConflict}`, {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify(slice),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      // Kompatibilitas mundur jika kolom inspector_name belum ditambahkan di Supabase live
+      if (
+        table === "certificates" &&
+        msg.includes("PGRST204") &&
+        msg.includes("inspector_name")
+      ) {
+        const stripped = slice.map((r) => {
+          const { inspector_name: _ignored, ...rest } = r;
+          void _ignored;
+          return rest;
+        });
+        await sbFetch<unknown>(`${table}?on_conflict=${onConflict}`, {
+          method: "POST",
+          headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify(stripped),
+        });
+        continue;
+      }
+      throw err;
+    }
   }
 }
 
@@ -263,6 +292,7 @@ const rowMappers = {
     company_id: r.company_id,
     certificate_type_id: r.certificate_type_id,
     register_no: r.register_no ?? null,
+    inspector_name: r.inspector_name ?? null,
     certificate_number: r.certificate_number,
     object_description: r.object_description ?? null,
     keterangan: r.keterangan ?? null,
@@ -509,8 +539,15 @@ interface RawSeqRow {
   order_history: number;
 }
 
+interface RawMasterCatalogRow {
+  id: number;
+  catalog_json: MasterCatalog;
+  updated_at: string;
+}
+
 async function seedEntireSupabase(db: CertTrackDatabase): Promise<void> {
   ensureDevPortalConfig(db);
+  ensureMasterCatalog(db);
   await upsertRows("staff_profiles", db.staff_profiles.map(rowMappers.staff_profiles));
   await upsertRows("companies", db.companies.map(rowMappers.companies));
   await upsertRows("portal_users", db.portal_users.map(rowMappers.portal_users));
@@ -532,9 +569,13 @@ async function seedEntireSupabase(db: CertTrackDatabase): Promise<void> {
   await syncSupabaseSingletons(db);
 }
 
-async function syncSupabaseSingletons(db: CertTrackDatabase): Promise<void> {
+async function syncSupabaseSingletons(
+  db: CertTrackDatabase,
+  syncMasterCatalog = true
+): Promise<void> {
   const cfg = ensureDevPortalConfig(db);
-  await Promise.all([
+  const mc = ensureMasterCatalog(db);
+  const tasks: Promise<unknown>[] = [
     upsertRows("app_settings", [
       {
         id: 1,
@@ -574,7 +615,29 @@ async function syncSupabaseSingletons(db: CertTrackDatabase): Promise<void> {
         order_history: db.sequences.order_history,
       },
     ]),
-  ]);
+  ];
+
+  if (syncMasterCatalog) {
+    tasks.push(
+      upsertRows("master_catalog", [
+        {
+          id: 1,
+          catalog_json: mc,
+          updated_at: mc.updated_at,
+        },
+      ]).catch((err) => {
+        const msg = err instanceof Error ? err.message : "";
+        if (msg.includes("PGRST205") || msg.includes("master_catalog")) {
+          throw new Error(
+            "Tabel public.master_catalog belum dibuat di Supabase. Jalankan ulang database/supabase-schema.sql di SQL Editor Supabase."
+          );
+        }
+        throw err;
+      })
+    );
+  }
+
+  await Promise.all(tasks);
 }
 
 async function loadAllFromSupabase(): Promise<CertTrackDatabase | null> {
@@ -607,6 +670,7 @@ async function loadAllFromSupabase(): Promise<CertTrackDatabase | null> {
     settingsRows,
     devCfgRows,
     seqRows,
+    masterCatalogRows,
   ] = await Promise.all([
     selectTable<CertTrackDatabase["portal_users"][number]>("portal_users"),
     selectTable<CertTrackDatabase["portal_invitations"][number]>("portal_invitations"),
@@ -651,11 +715,15 @@ async function loadAllFromSupabase(): Promise<CertTrackDatabase | null> {
     selectTable<RawAppSettingsRow>("app_settings", "select=*&id=eq.1"),
     selectTable<RawDevPortalConfigRow>("dev_portal_config", "select=*&id=eq.1"),
     selectTable<RawSeqRow>("app_sequences", "select=*&id=eq.1"),
+    selectTable<RawMasterCatalogRow>("master_catalog", "select=*&id=eq.1").catch(
+      () => [] as RawMasterCatalogRow[]
+    ),
   ]);
 
   const sRow = settingsRows[0];
   const dRow = devCfgRows[0];
   const qRow = seqRows[0];
+  const mcRow = masterCatalogRows[0];
 
   const db: CertTrackDatabase = {
     staff_profiles,
@@ -706,6 +774,7 @@ async function loadAllFromSupabase(): Promise<CertTrackDatabase | null> {
           portal_base_url: "https://portal.bkikomersil-ptk.id",
           default_ao_contact: "BKI Komersil Pontianak (0561-734123)",
         },
+    master_catalog: mcRow?.catalog_json ?? undefined,
     dev_portal_config: dRow
       ? {
           enabled: Boolean(dRow.enabled),
@@ -741,6 +810,7 @@ async function loadAllFromSupabase(): Promise<CertTrackDatabase | null> {
   };
 
   ensureDevPortalConfig(db);
+  ensureMasterCatalog(db);
   return db;
 }
 
@@ -759,6 +829,10 @@ export async function mutateSupabaseDb<T>(
   const beforeDb = await readSupabaseDb();
   const db: CertTrackDatabase = JSON.parse(JSON.stringify(beforeDb));
   const result = await mutator(db);
+
+  const beforeMasterStr = JSON.stringify(ensureMasterCatalog(beforeDb));
+  const afterMasterStr = JSON.stringify(ensureMasterCatalog(db));
+  const masterChanged = beforeMasterStr !== afterMasterStr;
 
   await Promise.all([
     syncTableDiff("staff_profiles", beforeDb.staff_profiles, db.staff_profiles, rowMappers.staff_profiles, (r) => r.id),
@@ -779,7 +853,7 @@ export async function mutateSupabaseDb<T>(
     syncTableDiff("order_status_history", beforeDb.order_status_history, db.order_status_history, rowMappers.order_status_history, (r) => r.id),
     syncTableDiff("notifications", beforeDb.notifications, db.notifications, rowMappers.notifications, (r) => r.id),
     syncTableDiff("audit_logs", beforeDb.audit_logs, db.audit_logs, rowMappers.audit_logs, (r) => r.id),
-    syncSupabaseSingletons(db),
+    syncSupabaseSingletons(db, masterChanged),
   ]);
 
   return { result, db };

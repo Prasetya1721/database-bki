@@ -21,6 +21,7 @@ import { CertStatusBadge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { CertificateNumberBuilder } from "@/components/certificates/CertificateNumberBuilder";
+import { InspectorSelectInput } from "@/components/certificates/InspectorSelectInput";
 import { RegisterNoInput } from "@/components/certificates/RegisterNoInput";
 import {
   formatPkcNumber,
@@ -66,6 +67,7 @@ function CertificatesRegistryInner() {
     company_id: "",
     certificate_type_id: "",
     register_no: "",
+    inspector_name: "",
     certificate_number: "",
     object_description: "",
     location: "",
@@ -183,6 +185,7 @@ function CertificatesRegistryInner() {
       company_id: cert.company_id,
       certificate_type_id: cert.certificate_type_id,
       register_no: cert.register_no?.trim() || fallbackReg,
+      inspector_name: cert.inspector_name ?? "",
       certificate_number: cert.certificate_number,
       object_description: cert.object_description ?? "",
       location: cert.location ?? "",
@@ -873,6 +876,7 @@ function CertificatesRegistryInner() {
                 existingDbNumbers={data.certificates
                   .filter((c) => c.id !== editingCert?.id)
                   .map((c) => c.certificate_number)}
+                masterCatalog={data.master_catalog}
               />
             </div>
 
@@ -887,7 +891,7 @@ function CertificatesRegistryInner() {
               )}
             />
 
-            <div className="sm:col-span-2">
+            <div>
               <label className="block text-xs font-medium text-[var(--gray-700)]">
                 Account Officer
               </label>
@@ -905,6 +909,16 @@ function CertificatesRegistryInner() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <InspectorSelectInput
+                value={editForm.inspector_name}
+                onChange={(nextVal) =>
+                  setEditForm({ ...editForm, inspector_name: nextVal })
+                }
+                inspectors={data.master_catalog?.inspectors ?? []}
+              />
             </div>
 
             <div className="sm:col-span-2">

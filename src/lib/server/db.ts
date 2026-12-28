@@ -19,6 +19,7 @@ import {
   ReminderChannel,
   ReminderRecord,
 } from "../types";
+import { ensureMasterCatalog } from "../master-catalog-defaults";
 import { createSeedDatabase } from "./seed";
 import { broadcastRealtime } from "./events";
 import {
@@ -71,6 +72,7 @@ export async function readDb(): Promise<CertTrackDatabase> {
   }
   if (IS_SERVERLESS && globalForDb.__certtrackDb) {
     ensureDevPortalConfig(globalForDb.__certtrackDb);
+    ensureMasterCatalog(globalForDb.__certtrackDb);
     return globalForDb.__certtrackDb;
   }
   await ensureDirs();
@@ -78,11 +80,13 @@ export async function readDb(): Promise<CertTrackDatabase> {
     const raw = await fs.readFile(DB_FILE, "utf8");
     const parsed = JSON.parse(raw) as CertTrackDatabase;
     ensureDevPortalConfig(parsed);
+    ensureMasterCatalog(parsed);
     if (IS_SERVERLESS) globalForDb.__certtrackDb = parsed;
     return parsed;
   } catch {
     const seeded = createSeedDatabase();
     ensureDevPortalConfig(seeded);
+    ensureMasterCatalog(seeded);
     if (IS_SERVERLESS) globalForDb.__certtrackDb = seeded;
     await fs.writeFile(DB_FILE, JSON.stringify(seeded, null, 2), "utf8");
     return seeded;

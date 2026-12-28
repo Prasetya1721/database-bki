@@ -62,6 +62,12 @@ export async function PATCH(
                 ? String(body.register_no).trim()
                 : null
               : existing.register_no,
+          inspector_name:
+            body.inspector_name !== undefined
+              ? body.inspector_name
+                ? String(body.inspector_name).trim()
+                : null
+              : existing.inspector_name,
           certificate_number: nextNumber,
           object_description:
             body.object_description !== undefined

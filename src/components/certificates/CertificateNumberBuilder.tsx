@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_CERT_NUMBER_TEMPLATE,
   DEFAULT_PKC_ORDER_CODE,
@@ -13,6 +13,8 @@ import {
   parsePkcNumberParts,
   resolveAutoPkcOrderCode,
 } from "@/lib/certificate-numbering";
+import { createDefaultMasterCatalog } from "@/lib/master-catalog-defaults";
+import { MasterCatalog } from "@/lib/types";
 
 interface CertificateNumberBuilderProps {
   value: string;
@@ -20,6 +22,7 @@ interface CertificateNumberBuilderProps {
   certificateTypeCode?: string | null;
   issueDate?: string;
   existingDbNumbers: string[];
+  masterCatalog?: MasterCatalog;
   hasError?: boolean;
   dbMaxSeq?: number | null;
   latestSuggestion?: string | null;
@@ -28,10 +31,12 @@ interface CertificateNumberBuilderProps {
   showQuickPatternSwitch?: boolean;
 }
 
+const FALLBACK_CATALOG = createDefaultMasterCatalog();
+
 /**
- * Input nomor sertifikat dengan mode terpisah khusus pola PKC:
- * [Urut]-[00..10]-[PKC tetap]/[1009 otomatis]/[E..]-[L..]/[P..]/[Tahun]
- * serta mode teks bebas untuk pola BKI-PTK atau nomor custom.
+ * Input nomor sertifikat dengan mode terpisah khusus pola PKC terhubung ke Master Data:
+ * [Urut]-[Kode Dokumen 01/02-03/03/00..10]-[PKC tetap]/[1009 otomatis]/[Produk E01..E55]-[Kompetensi L01..L13]/[Pasar P1..P9]/[Tahun]
+ * Setiap segmen master juga dapat diisi manual.
  */
 export function CertificateNumberBuilder({
   value,
@@ -39,6 +44,7 @@ export function CertificateNumberBuilder({
   certificateTypeCode,
   issueDate,
   existingDbNumbers,
+  masterCatalog,
   hasError = false,
   dbMaxSeq = null,
   latestSuggestion = null,
@@ -46,12 +52,20 @@ export function CertificateNumberBuilder({
   onSelectBkiPattern,
   showQuickPatternSwitch = false,
 }: CertificateNumberBuilderProps) {
+  const catalog = masterCatalog ?? FALLBACK_CATALOG;
   const parsedPkc = parsePkcNumberParts(value);
   const [inputMode, setInputMode] = useState<"pkc" | "manual">(() =>
     parsedPkc || !value.trim() ? "pkc" : "manual"
   );
 
-  // Jika nilai eksternal berubah menjadi pola BKI-PTK, otomatis alihkan ke mode manual
+  // Override manual per segmen ketika user memilih opsi "Isi manual..."
+  const [manualSeg, setManualSeg] = useState({
+    subCode: false,
+    eCode: false,
+    lCode: false,
+    pCode: false,
+  });
+
   useEffect(() => {
     if (value.trim().toUpperCase().startsWith("BKI-PTK")) {
       setInputMode("manual");
@@ -76,6 +90,44 @@ export function CertificateNumberBuilder({
     year: fallbackYear,
   };
 
+  const docOptions = useMemo(() => {
+    const activeDocs = catalog.document_codes.filter((d) => d.is_active);
+    const seen = new Set(activeDocs.map((d) => d.code));
+    const extras = PKC_SUBCODE_OPTIONS.filter((code) => !seen.has(code)).map(
+      (code) => ({
+        id: `legacy-${code}`,
+        code,
+        name: `Kode Numerik ${code}`,
+        is_active: true,
+      })
+    );
+    return [...activeDocs, ...extras];
+  }, [catalog.document_codes]);
+
+  const activeProducts = useMemo(
+    () => catalog.products.filter((p) => p.is_active),
+    [catalog.products]
+  );
+  const activeCompetencies = useMemo(
+    () => catalog.competency_codes.filter((c) => c.is_active),
+    [catalog.competency_codes]
+  );
+  const activeMarkets = useMemo(
+    () => catalog.market_codes.filter((m) => m.is_active),
+    [catalog.market_codes]
+  );
+
+  const isDocInList = docOptions.some((d) => d.code === activeParts.subCode);
+  const isProdInList = activeProducts.some(
+    (p) => p.code.toUpperCase() === activeParts.eCode.toUpperCase()
+  );
+  const isCompInList = activeCompetencies.some(
+    (c) => c.code.toUpperCase() === activeParts.lCode.toUpperCase()
+  );
+  const isMktInList = activeMarkets.some(
+    (m) => m.code.toUpperCase() === activeParts.pCode.toUpperCase()
+  );
+
   function updateParts(patch: Partial<PkcNumberParts>) {
     const next: PkcNumberParts = {
       ...activeParts,
@@ -98,6 +150,17 @@ export function CertificateNumberBuilder({
   }
 
   const parsedPattern = parseCertificateNumberPattern(value);
+
+  const selectedProduct = activeProducts.find(
+    (p) => p.code.toUpperCase() === activeParts.eCode.toUpperCase()
+  );
+  const selectedComp = activeCompetencies.find(
+    (c) => c.code.toUpperCase() === activeParts.lCode.toUpperCase()
+  );
+  const selectedMkt = activeMarkets.find(
+    (m) => m.code.toUpperCase() === activeParts.pCode.toUpperCase()
+  );
+  const selectedDoc = docOptions.find((d) => d.code === activeParts.subCode);
 
   return (
     <div>
@@ -174,23 +237,56 @@ export function CertificateNumberBuilder({
 
             <span className="pb-2 font-mono text-sm text-[var(--gray-400)]">-</span>
 
-            {/* 2. Kode 00 - 10 */}
-            <div className="w-[66px]">
-              <span className="block text-[10px] font-medium text-[var(--gray-500)]">
-                00–10
-              </span>
-              <select
-                aria-label="Pilih kode 00 hingga 10"
-                value={activeParts.subCode}
-                onChange={(e) => updateParts({ subCode: e.target.value })}
-                className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
-              >
-                {PKC_SUBCODE_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+            {/* 2. Kode Dokumen (Master Data + 00..10 + Manual) */}
+            <div className="w-[104px]">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-medium text-[var(--gray-500)]">
+                  Kode Dok
+                </span>
+                {manualSeg.subCode && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setManualSeg((s) => ({ ...s, subCode: false }))
+                    }
+                    className="text-[9px] text-[#0B4A9E] hover:underline cursor-pointer"
+                  >
+                    List
+                  </button>
+                )}
+              </div>
+              {manualSeg.subCode || !isDocInList ? (
+                <input
+                  type="text"
+                  required
+                  aria-label="Kode dokumen manual"
+                  value={activeParts.subCode}
+                  onChange={(e) => updateParts({ subCode: e.target.value })}
+                  placeholder="02-03"
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
+                />
+              ) : (
+                <select
+                  aria-label="Pilih Kode Dokumen"
+                  title={selectedDoc ? `${selectedDoc.code} — ${selectedDoc.name}` : undefined}
+                  value={activeParts.subCode}
+                  onChange={(e) => {
+                    if (e.target.value === "__MANUAL__") {
+                      setManualSeg((s) => ({ ...s, subCode: true }));
+                      return;
+                    }
+                    updateParts({ subCode: e.target.value });
+                  }}
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 font-mono text-xs font-semibold text-[var(--gray-900)]"
+                >
+                  {docOptions.map((d) => (
+                    <option key={d.id} value={d.code}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                  <option value="__MANUAL__">✎ Isi manual…</option>
+                </select>
+              )}
             </div>
 
             <span className="pb-2 font-mono text-sm text-[var(--gray-400)]">-</span>
@@ -216,7 +312,7 @@ export function CertificateNumberBuilder({
                 Otomatis
               </span>
               <div
-                title="Kode otomatis"
+                title="Kode order otomatis"
                 className="mt-0.5 flex h-9 items-center rounded-[var(--radius-sm)] border border-[#0B4A9E]/20 bg-[#E3EEFB]/60 px-2.5 font-mono text-xs font-bold text-[#0B4A9E] tabular-nums select-none"
               >
                 {activeParts.orderCode || DEFAULT_PKC_ORDER_CODE}
@@ -225,62 +321,176 @@ export function CertificateNumberBuilder({
 
             <span className="pb-2 font-mono text-sm text-[var(--gray-400)]">/</span>
 
-            {/* 5. E06 (sesuai jenis, bisa manual) */}
-            <div className="w-[62px]">
-              <span className="block text-[10px] font-medium text-[var(--gray-500)]">
-                Kode E
-              </span>
-              <input
-                type="text"
-                required
-                aria-label="Kode E sesuai jenis atau manual"
-                value={activeParts.eCode}
-                onChange={(e) =>
-                  updateParts({ eCode: e.target.value.toUpperCase() })
-                }
-                placeholder={typeDefaults.eCode}
-                className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
-              />
+            {/* 5. Produk E01..E55 (Master Data + Manual) */}
+            <div className="w-[96px]">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-medium text-[var(--gray-500)]">
+                  Produk (E)
+                </span>
+                {manualSeg.eCode && (
+                  <button
+                    type="button"
+                    onClick={() => setManualSeg((s) => ({ ...s, eCode: false }))}
+                    className="text-[9px] text-[#0B4A9E] hover:underline cursor-pointer"
+                  >
+                    List
+                  </button>
+                )}
+              </div>
+              {manualSeg.eCode || (!isProdInList && activeParts.eCode.trim() !== "") ? (
+                <input
+                  type="text"
+                  required
+                  aria-label="Kode Produk E manual"
+                  value={activeParts.eCode}
+                  onChange={(e) =>
+                    updateParts({ eCode: e.target.value.toUpperCase() })
+                  }
+                  placeholder={typeDefaults.eCode}
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
+                />
+              ) : (
+                <select
+                  aria-label="Pilih Kode Produk"
+                  title={
+                    selectedProduct
+                      ? `${selectedProduct.code} — ${selectedProduct.name}`
+                      : undefined
+                  }
+                  value={activeParts.eCode.toUpperCase()}
+                  onChange={(e) => {
+                    if (e.target.value === "__MANUAL__") {
+                      setManualSeg((s) => ({ ...s, eCode: true }));
+                      return;
+                    }
+                    updateParts({ eCode: e.target.value });
+                  }}
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 font-mono text-xs font-semibold text-[var(--gray-900)]"
+                >
+                  {activeProducts.map((p) => (
+                    <option key={p.id} value={p.code.toUpperCase()}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                  <option value="__MANUAL__">✎ Isi manual…</option>
+                </select>
+              )}
             </div>
 
             <span className="pb-2 font-mono text-sm text-[var(--gray-400)]">-</span>
 
-            {/* 6. L11 (sesuai jenis, bisa manual) */}
-            <div className="w-[62px]">
-              <span className="block text-[10px] font-medium text-[var(--gray-500)]">
-                Kode L
-              </span>
-              <input
-                type="text"
-                required
-                aria-label="Kode L sesuai jenis atau manual"
-                value={activeParts.lCode}
-                onChange={(e) =>
-                  updateParts({ lCode: e.target.value.toUpperCase() })
-                }
-                placeholder={typeDefaults.lCode}
-                className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
-              />
+            {/* 6. Kompetensi L01..L13 (Master Data + Manual) */}
+            <div className="w-[90px]">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-medium text-[var(--gray-500)]">
+                  Komp. (L)
+                </span>
+                {manualSeg.lCode && (
+                  <button
+                    type="button"
+                    onClick={() => setManualSeg((s) => ({ ...s, lCode: false }))}
+                    className="text-[9px] text-[#0B4A9E] hover:underline cursor-pointer"
+                  >
+                    List
+                  </button>
+                )}
+              </div>
+              {manualSeg.lCode || (!isCompInList && activeParts.lCode.trim() !== "") ? (
+                <input
+                  type="text"
+                  required
+                  aria-label="Kode Kompetensi L manual"
+                  value={activeParts.lCode}
+                  onChange={(e) =>
+                    updateParts({ lCode: e.target.value.toUpperCase() })
+                  }
+                  placeholder={typeDefaults.lCode}
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
+                />
+              ) : (
+                <select
+                  aria-label="Pilih Kode Kompetensi"
+                  title={
+                    selectedComp
+                      ? `${selectedComp.code} — ${selectedComp.name}`
+                      : undefined
+                  }
+                  value={activeParts.lCode.toUpperCase()}
+                  onChange={(e) => {
+                    if (e.target.value === "__MANUAL__") {
+                      setManualSeg((s) => ({ ...s, lCode: true }));
+                      return;
+                    }
+                    updateParts({ lCode: e.target.value });
+                  }}
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 font-mono text-xs font-semibold text-[var(--gray-900)]"
+                >
+                  {activeCompetencies.map((c) => (
+                    <option key={c.id} value={c.code.toUpperCase()}>
+                      {c.code} — {c.name}
+                    </option>
+                  ))}
+                  <option value="__MANUAL__">✎ Isi manual…</option>
+                </select>
+              )}
             </div>
 
             <span className="pb-2 font-mono text-sm text-[var(--gray-400)]">/</span>
 
-            {/* 7. P8 (bisa manual) */}
-            <div className="w-[54px]">
-              <span className="block text-[10px] font-medium text-[var(--gray-500)]">
-                Kode P
-              </span>
-              <input
-                type="text"
-                required
-                aria-label="Kode P"
-                value={activeParts.pCode}
-                onChange={(e) =>
-                  updateParts({ pCode: e.target.value.toUpperCase() })
-                }
-                placeholder={typeDefaults.pCode}
-                className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
-              />
+            {/* 7. Pasar P1..P9 (Master Data + Manual) */}
+            <div className="w-[78px]">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] font-medium text-[var(--gray-500)]">
+                  Pasar (P)
+                </span>
+                {manualSeg.pCode && (
+                  <button
+                    type="button"
+                    onClick={() => setManualSeg((s) => ({ ...s, pCode: false }))}
+                    className="text-[9px] text-[#0B4A9E] hover:underline cursor-pointer"
+                  >
+                    List
+                  </button>
+                )}
+              </div>
+              {manualSeg.pCode || (!isMktInList && activeParts.pCode.trim() !== "") ? (
+                <input
+                  type="text"
+                  required
+                  aria-label="Kode Pasar P manual"
+                  value={activeParts.pCode}
+                  onChange={(e) =>
+                    updateParts({ pCode: e.target.value.toUpperCase() })
+                  }
+                  placeholder={typeDefaults.pCode}
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 text-center font-mono text-xs font-semibold text-[var(--gray-900)]"
+                />
+              ) : (
+                <select
+                  aria-label="Pilih Kode Pasar"
+                  title={
+                    selectedMkt
+                      ? `${selectedMkt.code} — ${selectedMkt.name}`
+                      : undefined
+                  }
+                  value={activeParts.pCode.toUpperCase()}
+                  onChange={(e) => {
+                    if (e.target.value === "__MANUAL__") {
+                      setManualSeg((s) => ({ ...s, pCode: true }));
+                      return;
+                    }
+                    updateParts({ pCode: e.target.value });
+                  }}
+                  className="mt-0.5 h-9 w-full rounded-[var(--radius-sm)] border border-[var(--gray-300)] bg-white px-1.5 font-mono text-xs font-semibold text-[var(--gray-900)]"
+                >
+                  {activeMarkets.map((m) => (
+                    <option key={m.id} value={m.code.toUpperCase()}>
+                      {m.code} — {m.name}
+                    </option>
+                  ))}
+                  <option value="__MANUAL__">✎ Isi manual…</option>
+                </select>
+              )}
             </div>
 
             <span className="pb-2 font-mono text-sm text-[var(--gray-400)]">/</span>
@@ -303,6 +513,32 @@ export function CertificateNumberBuilder({
             </div>
           </div>
 
+          {/* Keterangan Master Data Terpilih */}
+          {(selectedDoc || selectedProduct || selectedComp || selectedMkt) && (
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-[var(--gray-600)]">
+              {selectedDoc && (
+                <span className="rounded bg-white px-1.5 py-0.5 border border-[var(--gray-200)]">
+                  Dok: <strong>{selectedDoc.code}</strong> ({selectedDoc.name})
+                </span>
+              )}
+              {selectedProduct && (
+                <span className="rounded bg-white px-1.5 py-0.5 border border-[var(--gray-200)] max-w-full truncate">
+                  Produk: <strong>{selectedProduct.code}</strong> ({selectedProduct.name})
+                </span>
+              )}
+              {selectedComp && (
+                <span className="rounded bg-white px-1.5 py-0.5 border border-[var(--gray-200)]">
+                  Kompetensi: <strong>{selectedComp.code}</strong> ({selectedComp.name})
+                </span>
+              )}
+              {selectedMkt && (
+                <span className="rounded bg-white px-1.5 py-0.5 border border-[var(--gray-200)]">
+                  Pasar: <strong>{selectedMkt.code}</strong> ({selectedMkt.name})
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gray-200)]/80 pt-1.5 text-[11px]">
             <span className="text-[var(--gray-500)]">
               Nomor gabung:{" "}
@@ -312,14 +548,20 @@ export function CertificateNumberBuilder({
             </span>
             <button
               type="button"
-              onClick={() =>
+              onClick={() => {
+                setManualSeg({
+                  subCode: false,
+                  eCode: false,
+                  lCode: false,
+                  pCode: false,
+                });
                 updateParts({
                   eCode: typeDefaults.eCode,
                   lCode: typeDefaults.lCode,
                   pCode: typeDefaults.pCode,
                   year: fallbackYear,
-                })
-              }
+                });
+              }}
               className="font-medium text-[#0B4A9E] hover:underline cursor-pointer"
             >
               Reset sesuai jenis &amp; tahun ({typeDefaults.eCode}-{typeDefaults.lCode}/{fallbackYear})

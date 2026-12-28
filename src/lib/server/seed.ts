@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { computeExpectedStatus, todayWibStr } from "../date-wib";
+import { createDefaultMasterCatalog } from "../master-catalog-defaults";
 import { CertTrackDatabase } from "../types";
 
 export function hashPassword(plain: string): string {
@@ -392,6 +393,7 @@ export function createSeedDatabase(): CertTrackDatabase {
       portal_base_url: "https://portal-komersil.vercel.app",
       default_ao_contact: "BKI Komersil Pontianak (0561-734123)",
     },
+    master_catalog: createDefaultMasterCatalog(),
     sequences: {
       submission: 1,
       order: 1,

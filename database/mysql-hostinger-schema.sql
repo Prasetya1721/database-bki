@@ -142,6 +142,7 @@ CREATE TABLE IF NOT EXISTS certificates (
   company_id VARCHAR(64) NOT NULL,
   certificate_type_id VARCHAR(64) NOT NULL,
   register_no VARCHAR(64) NULL,
+  inspector_name VARCHAR(200) NULL,
   certificate_number VARCHAR(191) NOT NULL,
   object_description TEXT NULL,
   keterangan TEXT NULL,
@@ -383,6 +384,12 @@ CREATE TABLE IF NOT EXISTS app_sequences (
   ord INT NOT NULL DEFAULT 1,
   audit INT NOT NULL DEFAULT 1,
   order_history INT NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS master_catalog (
+  id TINYINT PRIMARY KEY,
+  catalog_json LONGTEXT NOT NULL,
+  updated_at VARCHAR(40) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

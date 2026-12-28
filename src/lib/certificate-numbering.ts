@@ -54,13 +54,13 @@ export function getPkcTypeDefaults(typeCode?: string | null): {
 /**
  * Mengurai format nomor PKC:
  * `{seq}-{subCode}-PKC/{orderCode}/{eCode}-{lCode}/{pCode}/{year}`
- * Contoh: `07003-03-PKC/1009/E06-L11/P8/2025`.
+ * Mendukung Kode Dokumen ber-strip seperti `02-03`, `01`, `03`, maupun `00`..`10`.
  */
 export function parsePkcNumberParts(rawInput: string): PkcNumberParts | null {
   const raw = rawInput.trim();
   if (!raw) return null;
   const m = raw.match(
-    /^([^-/\s]*)-(\d{2})-PKC\/([^/\s]*)\/([^-\/\s]*)-([^/\s]*)\/([^/\s]*)\/([^/\s]*)$/i
+    /^([^-/\s]*)-(.+?)-PKC\/([^/\s]*)\/([^-\/\s]*)-([^/\s]*)\/([^/\s]*)\/([^/\s]*)$/i
   );
   if (!m) return null;
   return {
@@ -83,7 +83,7 @@ export function formatPkcNumber(parts: PkcNumberParts): string {
 
 export function resolveAutoPkcOrderCode(existingNumbers: string[]): string {
   for (const num of existingNumbers) {
-    const m = num.trim().match(/^\d+-\d{2}-PKC\/(\d+)\//i);
+    const m = num.trim().match(/^[^-/\s]+-.+?-PKC\/(\d+)\//i);
     if (m?.[1]) return m[1];
   }
   return DEFAULT_PKC_ORDER_CODE;
@@ -97,7 +97,7 @@ export function resolveLatestPkcSeq(
   let padWidth = fallbackSeq.length;
 
   for (const num of existingNumbers) {
-    const m = num.trim().match(/^(\d{2,})-\d{2}-PKC\//i);
+    const m = num.trim().match(/^(\d{2,})-.+?-PKC\//i);
     if (!m?.[1]) continue;
     const val = parseInt(m[1], 10);
     if (Number.isFinite(val)) {

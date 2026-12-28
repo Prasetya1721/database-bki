@@ -1,5 +1,9 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
+import {
+  createDefaultMasterCatalog,
+  ensureMasterCatalog,
+} from "@/lib/master-catalog-defaults";
 import { hasPermission } from "@/lib/rbac";
 import {
   appendAudit,
@@ -212,6 +216,183 @@ export async function POST(req: Request) {
             appendAudit(db, user, "INSERT", "reminder_templates", created.id, null, created);
             return { template: created };
           }
+        }
+
+        const mc = ensureMasterCatalog(db);
+        const mode = body.action === "delete" ? "delete" : "upsert";
+
+        if (kind === "document_code") {
+          if (mode === "delete") {
+            const id = String(body.id ?? "");
+            const idx = mc.document_codes.findIndex((d) => d.id === id);
+            if (idx === -1) throw new Error("Kode dokumen tidak ditemukan.");
+            const [removed] = mc.document_codes.splice(idx, 1);
+            mc.updated_at = now;
+            appendAudit(db, user, "DELETE", "master_document_codes", id, removed, null);
+            return { master_catalog: mc };
+          }
+          const code = String(body.code ?? "").trim();
+          const name = String(body.name ?? "").trim();
+          const category = body.category ? String(body.category).trim() : null;
+          if (!code || !name) throw new Error("Kode dan nama dokumen wajib diisi.");
+
+          if (body.id) {
+            const idx = mc.document_codes.findIndex((d) => d.id === body.id);
+            if (idx === -1) throw new Error("Kode dokumen tidak ditemukan.");
+            const before = { ...mc.document_codes[idx] };
+            const dup = mc.document_codes.some(
+              (d) => d.id !== body.id && d.code.toLowerCase() === code.toLowerCase()
+            );
+            if (dup) throw new Error(`Kode dokumen "${code}" sudah terdaftar.`);
+            mc.document_codes[idx] = {
+              ...before,
+              code,
+              name,
+              category,
+              is_active: body.is_active !== undefined ? Boolean(body.is_active) : before.is_active,
+            };
+            mc.updated_at = now;
+            appendAudit(db, user, "UPDATE", "master_document_codes", before.id, before, mc.document_codes[idx]);
+            return { master_catalog: mc };
+          }
+          if (mc.document_codes.some((d) => d.code.toLowerCase() === code.toLowerCase())) {
+            throw new Error(`Kode dokumen "${code}" sudah terdaftar.`);
+          }
+          const created = {
+            id: `doc-${crypto.randomUUID().slice(0, 8)}`,
+            code,
+            name,
+            category,
+            is_active: true,
+          };
+          mc.document_codes.push(created);
+          mc.updated_at = now;
+          appendAudit(db, user, "INSERT", "master_document_codes", created.id, null, created);
+          return { master_catalog: mc };
+        }
+
+        if (kind === "competency_code" || kind === "market_code" || kind === "product") {
+          const listKey =
+            kind === "competency_code"
+              ? "competency_codes"
+              : kind === "market_code"
+                ? "market_codes"
+                : "products";
+          const label =
+            kind === "competency_code"
+              ? "Kompetensi"
+              : kind === "market_code"
+                ? "Pasar"
+                : "Produk Sertifikat";
+          const list = mc[listKey];
+
+          if (mode === "delete") {
+            const id = String(body.id ?? "");
+            const idx = list.findIndex((item) => item.id === id);
+            if (idx === -1) throw new Error(`${label} tidak ditemukan.`);
+            const [removed] = list.splice(idx, 1);
+            mc.updated_at = now;
+            appendAudit(db, user, "DELETE", `master_${listKey}`, id, removed, null);
+            return { master_catalog: mc };
+          }
+
+          const code = String(body.code ?? "").trim().toUpperCase();
+          const name = String(body.name ?? "").trim();
+          if (!code || !name) throw new Error(`Kode dan nama ${label} wajib diisi.`);
+
+          if (body.id) {
+            const idx = list.findIndex((item) => item.id === body.id);
+            if (idx === -1) throw new Error(`${label} tidak ditemukan.`);
+            const before = { ...list[idx] };
+            const dup = list.some(
+              (item) => item.id !== body.id && item.code.toLowerCase() === code.toLowerCase()
+            );
+            if (dup) throw new Error(`Kode "${code}" sudah terdaftar.`);
+            list[idx] = {
+              ...before,
+              code,
+              name,
+              is_active: body.is_active !== undefined ? Boolean(body.is_active) : before.is_active,
+            };
+            mc.updated_at = now;
+            appendAudit(db, user, "UPDATE", `master_${listKey}`, before.id, before, list[idx]);
+            return { master_catalog: mc };
+          }
+
+          if (list.some((item) => item.code.toLowerCase() === code.toLowerCase())) {
+            throw new Error(`Kode "${code}" sudah terdaftar.`);
+          }
+          const created = {
+            id: `${kind.slice(0, 4)}-${crypto.randomUUID().slice(0, 8)}`,
+            code,
+            name,
+            is_active: true,
+          };
+          list.push(created);
+          mc.updated_at = now;
+          appendAudit(db, user, "INSERT", `master_${listKey}`, created.id, null, created);
+          return { master_catalog: mc };
+        }
+
+        if (kind === "inspector") {
+          if (mode === "delete") {
+            const id = String(body.id ?? "");
+            const idx = mc.inspectors.findIndex((i) => i.id === id);
+            if (idx === -1) throw new Error("Data inspektur tidak ditemukan.");
+            const [removed] = mc.inspectors.splice(idx, 1);
+            mc.updated_at = now;
+            appendAudit(db, user, "DELETE", "master_inspectors", id, removed, null);
+            return { master_catalog: mc };
+          }
+
+          const name = String(body.name ?? "").replace(/\s+/g, " ").trim();
+          const code = body.code ? String(body.code).trim().toUpperCase() : null;
+          const specialization = body.specialization
+            ? String(body.specialization).trim()
+            : null;
+          if (!name) throw new Error("Nama inspektur wajib diisi.");
+
+          if (body.id) {
+            const idx = mc.inspectors.findIndex((i) => i.id === body.id);
+            if (idx === -1) throw new Error("Data inspektur tidak ditemukan.");
+            const before = { ...mc.inspectors[idx] };
+            mc.inspectors[idx] = {
+              ...before,
+              name,
+              code: code ?? before.code ?? null,
+              specialization,
+              is_active: body.is_active !== undefined ? Boolean(body.is_active) : before.is_active,
+            };
+            mc.updated_at = now;
+            appendAudit(db, user, "UPDATE", "master_inspectors", before.id, before, mc.inspectors[idx]);
+            return { master_catalog: mc };
+          }
+
+          if (mc.inspectors.some((i) => i.name.toUpperCase() === name.toUpperCase())) {
+            throw new Error(`Inspektur "${name}" sudah terdaftar.`);
+          }
+          const created = {
+            id: `insp-${crypto.randomUUID().slice(0, 8)}`,
+            name,
+            code: code || `INSP-${String(mc.inspectors.length + 1).padStart(3, "0")}`,
+            specialization,
+            is_active: true,
+          };
+          mc.inspectors.unshift(created);
+          mc.updated_at = now;
+          appendAudit(db, user, "INSERT", "master_inspectors", created.id, null, created);
+          return { master_catalog: mc };
+        }
+
+        if (kind === "reset_master_catalog") {
+          const defaults = createDefaultMasterCatalog();
+          db.master_catalog = defaults;
+          appendAudit(db, user, "UPDATE", "master_catalog", "1", null, {
+            reset: true,
+            products: defaults.products.length,
+            inspectors: defaults.inspectors.length,
+          });
+          return { master_catalog: defaults };
         }
 
         throw new Error("Jenis master data tidak valid.");

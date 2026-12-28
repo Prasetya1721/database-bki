@@ -213,6 +213,7 @@ export interface Certificate {
   company_id: string;
   certificate_type_id: string;
   register_no?: string | null;
+  inspector_name?: string | null;
   certificate_number: string;
   object_description: string | null;
   keterangan?: string | null;
@@ -453,6 +454,53 @@ export interface PortalSyncLog {
   at: string;
 }
 
+export interface MasterDocumentCodeItem {
+  id: string;
+  code: string;
+  name: string;
+  category?: string | null;
+  is_active: boolean;
+}
+
+export interface MasterCompetencyItem {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export interface MasterMarketItem {
+  id: string;
+  code: string;
+  name: string;
+  is_active: boolean;
+}
+
+export interface MasterProductItem {
+  id: string;
+  code: string;
+  name: string;
+  certificate_type_id?: string | null;
+  is_active: boolean;
+}
+
+export interface MasterInspectorItem {
+  id: string;
+  name: string;
+  code?: string | null;
+  specialization?: string | null;
+  is_active: boolean;
+}
+
+export interface MasterCatalog {
+  document_codes: MasterDocumentCodeItem[];
+  competency_codes: MasterCompetencyItem[];
+  market_codes: MasterMarketItem[];
+  products: MasterProductItem[];
+  inspectors: MasterInspectorItem[];
+  updated_at: string;
+}
+
 export interface CertTrackDatabase {
   staff_profiles: StaffProfile[];
   companies: Company[];
@@ -473,6 +521,7 @@ export interface CertTrackDatabase {
   notifications: NotificationItem[];
   audit_logs: AuditLog[];
   app_settings: AppSettings;
+  master_catalog?: MasterCatalog;
   dev_portal_config?: DevPortalConfig;
   sequences: {
     submission: number;

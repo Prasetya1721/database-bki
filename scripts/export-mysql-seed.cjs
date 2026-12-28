@@ -29,6 +29,7 @@ Module._resolveFilename = function (request, parent, isMain, options) {
   return origResolve.call(this, request, parent, isMain, options);
 };
 
+const { ensureMasterCatalog } = require("../src/lib/master-catalog-defaults.ts");
 const { ensureDevPortalConfig } = require("../src/lib/server/portal-bridge.ts");
 const { createSeedDatabase } = require("../src/lib/server/seed.ts");
 const { TABLE_SPECS } = require("../src/lib/server/mysql-driver.ts");
@@ -78,6 +79,7 @@ if (fs.existsSync(jsonPath)) {
 }
 
 const cfg = ensureDevPortalConfig(db);
+const masterCatalog = ensureMasterCatalog(db);
 
 // 1. Tulis .data/certtrack-db.json bersih untuk mode produksi/test minimal
 fs.writeFileSync(jsonPath, JSON.stringify(db, null, 2), "utf8");
@@ -114,6 +116,7 @@ const lines = [
   "DELETE FROM reminder_profiles;",
   "DELETE FROM app_settings;",
   "DELETE FROM app_sequences;",
+  "DELETE FROM master_catalog;",
   "",
   ...buildInsertStatements(TABLE_SPECS.staff_profiles, db.staff_profiles),
   ...buildInsertStatements(TABLE_SPECS.companies, db.companies),
@@ -142,6 +145,7 @@ const lines = [
   `INSERT INTO app_settings (id, send_start, send_end, send_tz, portal_base_url, default_ao_contact) VALUES (1, ${sqlEscape(db.app_settings.reminder_send_window.start)}, ${sqlEscape(db.app_settings.reminder_send_window.end)}, ${sqlEscape(db.app_settings.reminder_send_window.tz)}, ${sqlEscape(db.app_settings.portal_base_url)}, ${sqlEscape(db.app_settings.default_ao_contact)}) ON DUPLICATE KEY UPDATE send_start = VALUES(send_start), send_end = VALUES(send_end), send_tz = VALUES(send_tz), portal_base_url = VALUES(portal_base_url), default_ao_contact = VALUES(default_ao_contact);`,
   `INSERT IGNORE INTO dev_portal_config (id, enabled, mode, portal_base_url, portal_webhook_url, shared_sync_secret, cors_allowed_origins, supabase_url, supabase_anon_key, supabase_service_role_key, realtime_channel, sync_entities, heartbeat_interval_ms, retry_max_attempts, updated_at, updated_by) VALUES (1, ${cfg.enabled ? 1 : 0}, ${sqlEscape(cfg.mode)}, ${sqlEscape(cfg.portal_base_url)}, ${sqlEscape(cfg.portal_webhook_url)}, ${sqlEscape(cfg.shared_sync_secret)}, ${sqlEscape(JSON.stringify(cfg.cors_allowed_origins))}, ${sqlEscape(cfg.supabase_url)}, ${sqlEscape(cfg.supabase_anon_key)}, ${sqlEscape(cfg.supabase_service_role_key)}, ${sqlEscape(cfg.realtime_channel)}, ${sqlEscape(JSON.stringify(cfg.sync_entities))}, ${cfg.heartbeat_interval_ms}, ${cfg.retry_max_attempts}, ${sqlEscape(cfg.updated_at)}, ${sqlEscape(cfg.updated_by)});`,
   `INSERT INTO app_sequences (id, submission, ord, audit, order_history) VALUES (1, ${db.sequences.submission}, ${db.sequences.order}, ${db.sequences.audit}, ${db.sequences.order_history}) ON DUPLICATE KEY UPDATE submission = VALUES(submission), ord = VALUES(ord), audit = VALUES(audit), order_history = VALUES(order_history);`,
+  `INSERT INTO master_catalog (id, catalog_json, updated_at) VALUES (1, ${sqlEscape(JSON.stringify(masterCatalog))}, ${sqlEscape(masterCatalog.updated_at)}) ON DUPLICATE KEY UPDATE catalog_json = VALUES(catalog_json), updated_at = VALUES(updated_at);`,
   "",
   "SET FOREIGN_KEY_CHECKS = 1;",
   "",
@@ -209,6 +213,7 @@ const pgLines = [
   "DELETE FROM public.reminder_profiles;",
   "DELETE FROM public.app_settings;",
   "DELETE FROM public.app_sequences;",
+  "DELETE FROM public.master_catalog;",
   "",
   ...buildPgInserts(
     "staff_profiles",
@@ -617,6 +622,7 @@ const pgLines = [
   `INSERT INTO public.app_settings (id, send_start, send_end, send_tz, portal_base_url, default_ao_contact) VALUES (1, ${pgLiteral(db.app_settings.reminder_send_window.start)}, ${pgLiteral(db.app_settings.reminder_send_window.end)}, ${pgLiteral(db.app_settings.reminder_send_window.tz)}, ${pgLiteral(db.app_settings.portal_base_url)}, ${pgLiteral(db.app_settings.default_ao_contact)}) ON CONFLICT (id) DO UPDATE SET send_start = EXCLUDED.send_start, send_end = EXCLUDED.send_end, send_tz = EXCLUDED.send_tz, portal_base_url = EXCLUDED.portal_base_url, default_ao_contact = EXCLUDED.default_ao_contact;`,
   `INSERT INTO public.dev_portal_config (id, enabled, mode, portal_base_url, portal_webhook_url, shared_sync_secret, cors_allowed_origins, supabase_url, supabase_anon_key, supabase_service_role_key, realtime_channel, sync_entities, heartbeat_interval_ms, retry_max_attempts, updated_at, updated_by) VALUES (1, ${pgLiteral(Boolean(cfg.enabled))}, ${pgLiteral(cfg.mode)}, ${pgLiteral(cfg.portal_base_url)}, ${pgLiteral(cfg.portal_webhook_url)}, ${pgLiteral(cfg.shared_sync_secret)}, ${pgJsonLiteral(cfg.cors_allowed_origins)}, ${pgLiteral(cfg.supabase_url)}, ${pgLiteral(cfg.supabase_anon_key)}, ${pgLiteral(cfg.supabase_service_role_key)}, ${pgLiteral(cfg.realtime_channel)}, ${pgJsonLiteral(cfg.sync_entities)}, ${cfg.heartbeat_interval_ms}, ${cfg.retry_max_attempts}, ${pgLiteral(cfg.updated_at)}, ${pgLiteral(cfg.updated_by)}) ON CONFLICT (id) DO NOTHING;`,
   `INSERT INTO public.app_sequences (id, submission, ord, audit, order_history) VALUES (1, ${db.sequences.submission}, ${db.sequences.order}, ${db.sequences.audit}, ${db.sequences.order_history}) ON CONFLICT (id) DO UPDATE SET submission = EXCLUDED.submission, ord = EXCLUDED.ord, audit = EXCLUDED.audit, order_history = EXCLUDED.order_history;`,
+  `INSERT INTO public.master_catalog (id, catalog_json, updated_at) VALUES (1, ${pgJsonLiteral(masterCatalog)}, ${pgLiteral(masterCatalog.updated_at)}) ON CONFLICT (id) DO UPDATE SET catalog_json = EXCLUDED.catalog_json, updated_at = EXCLUDED.updated_at;`,
   "",
 ];
 

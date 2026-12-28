@@ -47,7 +47,7 @@ ENABLE_DEMO_ACCOUNTS=false
 
 ## 3. Daftar Akun Aktif (Password: `bki12345`)
 
-- **Developer Console (Stealth `DEV_ROUTE_SLUG` → `/dev`):** `dev@bki-komersil.id` · Key sesuai `DEV_ACCESS_KEY` (default lokal `bki-dev-2026`). Akses langsung ke `/dev` atau `/api/dev/*` tanpa membuka gerbang rahasia membalas **404 Not Found**.
+- **Developer Console (`/login` atau Stealth `DEV_ROUTE_SLUG` → `/dev`):** Email sesuai `DEV_DEMO_EMAIL` (default `dev@bki-komersil.id`) · Password/Key sesuai `DEV_ACCESS_KEY` (default lokal `bki-dev-2026`). Bisa masuk langsung lewat `/login` (otomatis membuka `/dev`) atau lewat gerbang rahasia `/ops-bki-db-8x4k`. Akses langsung ke `/dev` atau `/api/dev/*` tanpa login tetap membalas **404 Not Found**.
 - **Super Admin (`/login`):** `hendra.wijaya@bki-komersil.id` (kelola seluruh user internal, portal perusahaan induk/anak, sertifikat, permintaan & PO/order).
 - **Portal Customer (Test Wilmar):** `hse@wilmarcahaya.co.id` (`PT. WILMAR CAHAYA INDONESIA TBK` · `CUST-PTK-007`, memiliki 5 sertifikat uji `06372..06376`).
 

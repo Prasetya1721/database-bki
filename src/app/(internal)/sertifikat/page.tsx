@@ -314,8 +314,8 @@ function CertificatesRegistryInner() {
         (x) => x.id === c.certificate_type_id
       );
       return {
+        "No.": c.register_no || String(idx + 1),
         "Code Reg Perusahaan": co?.code ?? "-",
-         "No.": c.register_no || String(idx + 1),
         "Nama Perusahaan": co?.name ?? "-",
         "Nomor Produksi": c.certificate_number,
         "Nama Objek": c.object_description || t?.name || "-",
@@ -530,8 +530,8 @@ function CertificatesRegistryInner() {
                     className="h-4 w-4 rounded border-[var(--gray-300)]"
                   />
                 </th>
-                <th className="px-4 py-3">Code Reg Perusahaan</th>
                 <th className="px-4 py-3">No.</th>
+                <th className="px-4 py-3">Code Reg Perusahaan</th>
                 <th className="px-4 py-3">Nama Perusahaan</th>
                 <th className="px-4 py-3">Nomor Produksi</th>
                 <th className="px-4 py-3">Nama Objek</th>
@@ -582,10 +582,10 @@ function CertificatesRegistryInner() {
                         />
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-700)] tabular-nums whitespace-nowrap">
-                        {co?.code ?? "-"}
+                        {cert.register_no || idx + 1}
                       </td>
                       <td className="px-4 py-2.5 text-xs font-medium text-[var(--gray-700)] tabular-nums whitespace-nowrap">
-                        {cert.register_no || idx + 1}
+                        {co?.code ?? "-"}
                       </td>
                       <td className="px-4 py-2.5 max-w-[240px]">
                         {(() => {

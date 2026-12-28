@@ -94,7 +94,7 @@ export default function LoginPage() {
         setMfaCode("");
         return;
       }
-      router.replace("/");
+      router.replace(json.isDeveloper ? "/dev" : "/");
     } catch {
       setError("Terjadi kendala koneksi. Silakan coba lagi.");
     } finally {
@@ -122,7 +122,7 @@ export default function LoginPage() {
         setError(json.error || "Kode MFA tidak valid.");
         return;
       }
-      router.replace("/");
+      router.replace(json.isDeveloper ? "/dev" : "/");
     } catch {
       setError("Gagal memverifikasi MFA.");
     } finally {

@@ -1,12 +1,11 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { DEV_UNLOCK_COOKIE, verifyDevUnlockToken } from "@/lib/dev-stealth";
+import { DEV_UNLOCK_COOKIE } from "@/lib/dev-stealth";
 import { appendAudit, mutateDb, readDb } from "@/lib/server/db";
 import {
   DEV_STAFF_ID,
   clearDevSessionCookie,
   createDevSessionCookie,
-  getDeveloperSession,
   getVirtualDeveloperStaff,
   isDeveloperEmail,
   verifyDeveloperKey,
@@ -152,6 +151,9 @@ export async function POST(req: Request) {
       }
 
       await createSessionCookie(staff.id, true);
+      if (staff.role === "developer") {
+        await createDevSessionCookie();
+      }
       touchOnlineAccount({
         accountType: "internal",
         userId: staff.id,
@@ -164,6 +166,7 @@ export async function POST(req: Request) {
       });
       return NextResponse.json({
         user: { ...sanitizeStaff(staff), mfaVerified: true },
+        isDeveloper: staff.role === "developer",
       });
     }
 
@@ -176,13 +179,9 @@ export async function POST(req: Request) {
       );
     }
 
-    // Jalur khusus login akun Developer — hanya diizinkan bila sudah membuka gerbang rahasia Developer
+    // Jalur masuk user Developer lewat pintu depan (/login) memakai email & DEV_ACCESS_KEY
     if (isDeveloperEmail(email)) {
-      const store = await cookies();
-      const hasGate =
-        (await verifyDevUnlockToken(store.get(DEV_UNLOCK_COOKIE)?.value)) ||
-        Boolean(await getDeveloperSession());
-      if (!hasGate || !verifyDeveloperKey(password)) {
+      if (!verifyDeveloperKey(password)) {
         return NextResponse.json(
           { error: "Email atau kata sandi tidak sesuai." },
           { status: 401 }
@@ -242,6 +241,9 @@ export async function POST(req: Request) {
     }
 
     await createSessionCookie(staff.id, true);
+    if (staff.role === "developer") {
+      await createDevSessionCookie();
+    }
     touchOnlineAccount({
       accountType: "internal",
       userId: staff.id,
@@ -254,6 +256,7 @@ export async function POST(req: Request) {
     });
     return NextResponse.json({
       user: { ...sanitizeStaff(staff), mfaVerified: true },
+      isDeveloper: staff.role === "developer",
     });
   } catch {
     return NextResponse.json(

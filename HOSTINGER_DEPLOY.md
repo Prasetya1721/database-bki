@@ -9,7 +9,7 @@ Dokumen ini merangkum **akun siap presentasi**, **cara menyinkronkan 1 database 
 ### A. Akun Internal BKI (`/login` & `/dev`)
 | Peran | Nama | Email | Keterangan |
 | :--- | :--- | :--- | :--- |
-| **Developer** | System Developer | `dev@bki-komersil.id` | Buka `<DEV_ROUTE_SLUG>` (default `/ops-bki-db-8x4k`) → `/dev` · Key default: `bki-dev-2026` (wajib ubah di `.env` saat live!) |
+| **Developer** | System Developer | `dev@bki-komersil.id` | Bisa masuk lewat `/login` atau `<DEV_ROUTE_SLUG>` (default `/ops-bki-db-8x4k`) · Password/Key default: `bki-dev-2026` (wajib ubah di `.env` saat live!) |
 | **Super Admin** | Hendra Wijaya | `hendra.wijaya@bki-komersil.id` | Akses penuh, kelola user internal & portal, konfigurasi MFA |
 
 ### B. Akun Portal Customer Test (Password: `bki12345`)

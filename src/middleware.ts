@@ -44,7 +44,7 @@ export async function middleware(request: NextRequest) {
     const response = NextResponse.redirect(new URL("/dev", request.url));
     response.cookies.set(DEV_UNLOCK_COOKIE, unlockToken, {
       httpOnly: true,
-      sameSite: "strict",
+      sameSite: "lax",
       secure: isHttps,
       path: "/",
       maxAge: DEV_UNLOCK_MAX_AGE_SECONDS,
